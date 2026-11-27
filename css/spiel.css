@@ -1,0 +1,27 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#1f1c1e;color:#f6ecd6;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#welt{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+#kopf{position:absolute;top:calc(8px + env(safe-area-inset-top));left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto}
+#titel{background:rgba(31,28,30,.78);padding:5px 10px;border-radius:14px;font-size:13px;font-weight:700;letter-spacing:.3px}
+#neustart{width:32px;height:32px;border-radius:50%;border:2px solid #f6ecd6;background:rgba(31,28,30,.78);color:#f6ecd6;font-size:17px}
+#strasse{position:absolute;top:calc(48px + env(safe-area-inset-top));left:10px;background:rgba(31,28,30,.78);padding:4px 10px;border-radius:10px;font-size:13px;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#strasse:empty{display:none}
+#tacho{position:absolute;top:calc(80px + env(safe-area-inset-top));left:10px;background:rgba(31,28,30,.78);padding:4px 10px;border-radius:10px;font-variant-numeric:tabular-nums}
+#kmh{font-size:22px;font-weight:800}#tacho small{font-size:11px;margin-left:3px;opacity:.8}
+#mini{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;width:116px;height:116px;border-radius:50%;border:3px solid #f6ecd6;background:#3c372f;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+#fps{position:absolute;top:calc(132px + env(safe-area-inset-top));right:10px;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
+#touch{position:fixed;left:0;right:0;bottom:0;height:42%;display:none}
+body.touch #touch{display:block}
+#stickzone{position:absolute;left:0;top:0;bottom:0;width:55%}
+#stickbasis{position:absolute;left:24px;bottom:calc(34px + env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:rgba(31,28,30,.35);border:2px solid rgba(246,236,214,.55)}
+#stickknopf{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(246,236,214,.85);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+#pedale{position:absolute;right:14px;bottom:calc(30px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:flex-end}
+#pedale button{border:2px solid rgba(246,236,214,.8);color:#fff;font-weight:800;font-size:13px;letter-spacing:.5px;border-radius:18px;touch-action:none}
+#gas{width:86px;height:120px;background:rgba(62,140,80,.72)}
+#bremse{width:74px;height:84px;background:rgba(170,58,48,.72)}
+#pedale button.an{filter:brightness(1.35);transform:scale(.96)}
+#lizenz{position:fixed;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom));text-align:center;font-size:10px;color:#f6ecd6;text-shadow:0 1px 2px #000;pointer-events:auto}
+#lizenz a{color:inherit}
+#laden{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1f1c1e;font-size:16px}
+#laden.weg{display:none}

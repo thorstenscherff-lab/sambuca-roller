@@ -1,0 +1,6 @@
+{
+  "name": "sambuca-roller-selbsttest",
+  "private": true,
+  "description": "Selbsttest (Playwright, headless Chromium). Vorher im Ordner v1: python3 -m http.server 8765 --bind 127.0.0.1",
+  "devDependencies": { "playwright": "1.65.1" }
+}
