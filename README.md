@@ -1,44 +1,43 @@
-# Sambuca Roller – Testversion 2 (lokal, nicht veröffentlicht)
+# Sambuca Roller – Testversion 3
 
-Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz von **Sambuca di Sicilia** fahren. Version 2 ist weiterhin eine reine Fahr-Testversion ohne Aufgaben, ohne Punkte, ohne Konto und ohne Server-Backend.
+Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz von **Sambuca di Sicilia** fahren. Testversion 3 ist weiterhin eine reine Fahr-Testversion ohne Aufgaben, ohne Punkte, ohne Konto und ohne Server-Backend.
 
-Veröffentlicht ist nur Testversion 1 (https://thorstenscherff-lab.github.io/sambuca-roller/). Diese Version 2 liegt nur lokal.
+Online spielen: https://thorstenscherff-lab.github.io/sambuca-roller/
 
-## Was ist neu gegenüber Testversion 1
-- **Fahren nur mit dem Stick (Handy):** Gas und Bremse gibt es nicht mehr. Daumen irgendwo im unteren Bildschirmbereich aufsetzen und in die gewünschte Fahrtrichtung ziehen. Die Stickrichtung ist die Fahrtrichtung auf der Karte (oben = Norden), der Ausschlag bestimmt das Tempo. Beim Loslassen rollt der Roller zügig aus.
-- **Gleiten an Hauswänden:** Wer schräg gegen eine Wand fährt, gleitet daran entlang, statt hängen zu bleiben. Kleine Vorsprünge im Hausumriss sind für die Kollision geglättet.
-- **Näher dran:** Die Kamera zeigt auf der kürzeren Bildschirmseite etwa 48 m statt 160 m (bei Tempo bis zu 30 % mehr). Roller und Gassen sind dadurch deutlich größer.
-- **Gassen:** Gassen werden von Fassade zu Fassade als Pflaster gezeichnet; die Breite ergibt sich aus den OSM-Hausumrissen. Asphalt gibt es nur noch auf Hauptstraßen.
-- **Dächer:** Die Dachtypen hängen vom Ortsteil ab (geschätzt, siehe unten). Alte Hohlziegel-Dächer (coppi siciliani) sind verwittert und fleckig, mit Mörtel am First. Der First liegt parallel zur Straße. Kleine Altstadthäuser haben Pultdächer, große Umrisse sind in mehrere Dachstreifen geteilt. Neubauten haben rote Ziegeldächer, auch Walmdächer, oder graue Flachdächer mit Wassertank.
-- **Querformat:** Es gibt nur noch einen kleineren Stick (92 px, ca. 1/4 der Höhe) in der linken Hälfte.
+## Was ist neu in Testversion 3
+- **Lenkung wie bei einem echten Roller:** Der Roller lenkt jetzt mit dem Vorderrad (Einspurmodell mit 1,3 m Radstand). Vorderrad und Lenker schlagen sichtbar ein. Bei wenig Tempo ist der Einschlag groß (bis 46°, im Schritttempo bis 60°, wie beim Wenden mit den Füßen), bei hohem Tempo wird er begrenzt. Zieht man den Stick in die Gegenrichtung, bremst der Roller ab und wendet eng. Das klappt auch in 3–4 m breiten Gassen. Während einer gewollten Wende richtet die Hauswand den Roller nicht mehr zurück.
+- **Dächer im Stil des Designs v4.5:** Jeder OSM-Gebäudeblock wird in schmale Hausparzellen geteilt. Jede Parzelle hat ein eigenes Dach: graubraune Hohlziegel, verblasste Terrakotta oder ein graues Flachdach. Die Dächer haben dunkle Konturen, zwei Dachhälften in Hell und Dunkel, helle Firstlinien, Ziegelreihen und kurze Schatten der höheren Nachbarhäuser. Auf Flachdächern stehen Wassertanks und Antennen.
+- **Steuerung rechts:** Der Stick liegt im Hoch- und im Querformat unten rechts. Das Touchfeld ist die rechte Bildschirmseite (hochkant 60 %, quer die Hälfte). Es hält Abstand zum Rand und zum Home-Indikator (Safe Area).
+- Die Stick-Steuerung funktioniert sonst wie in Testversion 2. Die Stickrichtung ist die Fahrtrichtung auf der Karte, der Ausschlag bestimmt das Tempo, und beim Loslassen rollt der Roller aus. Gleiten an Wänden, Kamera und Gassen sind ebenfalls unverändert.
 
 ## Steuerung
 | | PC (Tastatur) | Handy (Touch) |
 |---|---|---|
-| Fahren | ↑/W Gas, ←/→ bzw. A/D lenken | Stick in Fahrtrichtung ziehen, Ausschlag = Tempo |
-| Bremse / rückwärts | ↓, S oder Leertaste | Stick loslassen (rollt aus) oder in Gegenrichtung ziehen |
+| Fahren | ↑/W Gas, ←/→ bzw. A/D lenken (Vorderrad) | Stick (rechts) in Fahrtrichtung ziehen, Ausschlag = Tempo |
+| Bremse / rückwärts | ↓, S oder Leertaste | Stick loslassen (rollt aus) |
+| Wenden | Lenken bei wenig Tempo | Stick in die Gegenrichtung ziehen |
 | Zurück zum Start | R | Knopf ↺ oben links |
 | Minikarte an/aus | M | – |
 
 ## Lokal starten
-`index.html` im Browser öffnen (läuft ohne Server) oder `python3 -m http.server 8766` und dann http://127.0.0.1:8766/ öffnen.
+Entweder `index.html` im Browser öffnen (das läuft ohne Server) oder `python3 -m http.server 8767` starten und dann http://127.0.0.1:8767/ öffnen.
 
 ## Daten und Lizenz
 - Kartendaten: **© OpenStreetMap-Mitwirkende**, **ODbL 1.0** (https://www.openstreetmap.org/copyright), Abruf vom 27.10.2026. Der Hinweis steht im Spiel dauerhaft am unteren Rand. `daten/sambuca.js` und `werkzeuge/osm_auszug_2026-10-27.json` sind aus OSM abgeleitete Datenbanken unter ODbL 1.0.
 - Die Grafik ist vollständig mit eigenem Code gezeichnet. Es werden keine Luftbilder, Fotos oder fremden Grafiken verwendet.
-- Dächer: OSM enthält keine Dachdaten. Die Dachart wird je Ortsteil geschätzt und per Pseudozufall je OSM-ID verteilt (Hohlziegel/flach: Quartiere Saraceno 75/25, Corso 60/40, übrige Altstadt 60/40, Neubaugebiete 30/70). Die Ortsteile sind grob nach OSM-Straßen abgegrenzt. Grundlage ist eine Recherche zur Bauweise in Sambuca und auf Sizilien (Hohlziegel, Neigung etwa 30–35 %, Traufe zur Straße).
+- Dächer: OSM enthält keine Dachdaten. Die Hausparzellen sind eine Stilisierung innerhalb der OSM-Umrisse und keine echten Grundstücksgrenzen. Die Hausbreite ist 4,5–8,5 m, im Neubaugebiet 5,5–9,5 m, tiefe Blöcke sind zusätzlich in Reihen von 7–11 m geteilt. Dachart, Form, Höhe und Farbton jeder Parzelle sind geschätzt und werden per Pseudozufall je OSM-ID verteilt. Die Anteile Ziegel/flach sind: Quartiere Saraceno 75/25, Corso 60/40, übrige Altstadt 60/40, Neubaugebiete 30/70. Unter den Ziegeldächern sind 10–12 % Terrakotta, im Neubaugebiet 50 %. Farben und Zeichenweise folgen dem Design v4.5; Flachdächer sind grau.
 - Es werden keine Geschäfte oder Betriebe angezeigt.
 - Daten neu erzeugen: `python3 werkzeuge/baue_daten.py` (braucht `shapely`). Das Ergebnis ist byte-identisch reproduzierbar.
 
 ## Bekannte Mängel
-1. Dachanteile und Ortsteilgrenzen sind geschätzt.
+1. Die Parzellen, die Dachanteile und die Ortsteilgrenzen sind geschätzt. Welches Haus welches Dach hat, stimmt nicht mit der Wirklichkeit überein.
 2. Wo eine OSM-Gasse über Hausumrisse läuft (z. B. Vicolo Saraceno Terzo), kommt man nur langsam durch.
-3. Keine Gebäudehöhen und kein Hang. KI-Autos sind einfach, es gibt keinen Ton.
-4. Auf echten Handys noch nicht getestet.
+3. Es gibt keine Gebäudehöhen und keinen Hang. Die KI-Autos sind einfach, und es gibt keinen Ton.
+4. Auf echten Handys ist das Spiel noch nicht getestet.
 
 ## Selbsttest
 ```bash
-python3 -m http.server 8766 --bind 127.0.0.1 &          # im Ordner v2
-(cd ../v1 && python3 -m http.server 8765 --bind 127.0.0.1 &)   # V1 zum Vergleich
-cd test && npm i && npx playwright install chromium && TEST_AUSGABE=./ergebnis node selbsttest_v2.js
+python3 -m http.server 8767 --bind 127.0.0.1 &                    # im Ordner der Testversion 3
+(cd ../v2 && python3 -m http.server 8766 --bind 127.0.0.1 &)        # Testversion 2 zum Vergleich
+cd test && npm i && npx playwright install chromium && TEST_AUSGABE=./ergebnis node selbsttest_v3.js
 ```

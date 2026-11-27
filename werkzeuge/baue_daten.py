@@ -152,6 +152,60 @@ for f in flaechen:
 baum = STRtree(seg_lines)
 def naechste_strasse(pt):
     i = baum.nearest(pt); return seg_lines[i].distance(pt)
+# V3: Hausparzellen [A]. OSM kennt nur Blockumrisse; Sambucas Altstadt besteht aus schmalen Reihenhäusern mit je eigenem Dach.
+# Wie im Code-Render von Design v4.2 (karte_v42.py, Parzellen „Stilisierung, kein neuer Umriss“) wird jeder Umriss in
+# Hausparzellen geteilt, hier als Streifen entlang der Straßenkante (Hausbreite 4,5–8,5 m) und bei tiefen Blöcken in Reihen
+# (7–11 m). Lage, Material, Form und Höhe je Parzelle sind Pseudozufall je OSM-ID, NICHT aus einem Luftbild abgelesen.
+from shapely import affinity
+from shapely.geometry import MultiPolygon
+def parzellen(poly, ea, oid, zone):
+    c = poly.centroid
+    r = affinity.rotate(poly, -ea, origin=c, use_radians=True)
+    x0, y0, x1, y1 = r.bounds
+    breit = (5.5, 9.5) if zone == 'neu' else (4.5, 8.5)
+    stuecke = []
+    xs = [x0]; j = 0
+    while xs[-1] < x1 - 0.01:
+        w = breit[0] + (breit[1]-breit[0]) * h(oid * 1000 + j); j += 1
+        xn = xs[-1] + w
+        if x1 - xn < breit[0] * .6: xn = x1
+        xs.append(min(xn, x1))
+    for si in range(len(xs)-1):
+        ys = [y0]; q = 0
+        if y1 - y0 > 14:
+            while ys[-1] < y1 - 0.01:
+                dpt = 7 + 4 * h(oid * 7919 + si * 31 + q); q += 1
+                yn = ys[-1] + dpt
+                if y1 - yn < 5: yn = y1
+                ys.append(min(yn, y1))
+        else: ys.append(y1)
+        for ri in range(len(ys)-1):
+            z = r.intersection(box(xs[si], ys[ri], xs[si+1], ys[ri+1]))
+            geoms = z.geoms if hasattr(z, 'geoms') else [z]
+            for g in geoms:
+                if g.geom_type == 'Polygon' and g.area > 0.05: stuecke.append(g)
+    # Kleinstücke (< 7 m²) mit dem Nachbarn mit der längsten gemeinsamen Kante vereinen
+    stuecke.sort(key=lambda g: g.area)
+    changed = True
+    while changed and len(stuecke) > 1:
+        changed = False
+        for i, g in enumerate(stuecke):
+            if g.area >= 7: continue
+            best, bl = None, 0
+            for k2, o in enumerate(stuecke):
+                if k2 == i: continue
+                L = g.boundary.intersection(o.buffer(0.02)).length
+                if L > bl: best, bl = k2, L
+            if best is None: continue
+            u = unary_union([g, stuecke[best]])
+            if u.geom_type != 'Polygon': continue
+            stuecke = [o for k2, o in enumerate(stuecke) if k2 not in (i, best)] + [u]
+            stuecke.sort(key=lambda g: g.area); changed = True; break
+    out = []
+    for g in stuecke:
+        g = affinity.rotate(g, ea, origin=c, use_radians=True).simplify(0.05, preserve_topology=True)
+        if g.geom_type == 'Polygon' and g.area > 0.3: out.append(g)
+    return out
 zaehl = {}
 for e, t, poly, ang in roh_geb:
     c = poly.centroid
@@ -160,6 +214,7 @@ for e, t, poly, ang in roh_geb:
     elif c.distance(CORSO) < 230 or c.distance(MUNI) < 300: zone = 'alt'
     else: zone = 'neu'
     ziegel = dict(saraceno=.75, corso=.60, alt=.60, neu=.30)[zone]
+    terra = dict(saraceno=.10, corso=.12, alt=.12, neu=.50)[zone]   # Anteil frischer Terrakotta unter den Ziegeldächern [A]
     z = h(e['id'])
     if e['id'] in WZ: mat = 3
     elif poly.area < 12 or z >= ziegel: mat = 2
@@ -183,14 +238,28 @@ for e, t, poly, ang in roh_geb:
         ea = ang; mx, my = c.x, c.y
     x0b, y0b, x1b, y1b = poly.bounds; bcx, bcy = (x0b+x1b)/2, (y0b+y1b)/2
     seite = 1 if (-(mx-bcx)*math.sin(ea) + (my-bcy)*math.cos(ea)) >= 0 else -1
-    form = 0
-    if mat == 0 and poly.area < 50: form = 1
-    if mat == 1:
-        rr = poly.minimum_rotated_rectangle.exterior.coords
-        l1 = math.hypot(rr[1][0]-rr[0][0], rr[1][1]-rr[0][1]); l2 = math.hypot(rr[2][0]-rr[1][0], rr[2][1]-rr[1][1])
-        if max(l1, l2) / max(.1, min(l1, l2)) < 1.6: form = 2
-    zaehl[(zone, mat)] = zaehl.get((zone, mat), 0) + 1
-    b = dict(p=flat(pts), m=mat, f=form, a=round(ea, 3), s=seite, z=zone[0], i=e['id'])
+    b = dict(p=flat(pts), m=mat, a=round(ea, 3), s=seite, z=zone[0], i=e['id'])
+    if e['id'] not in WZ:
+        # Parzellen: t 0 Hohlziegel graubraun, 1 Terrakotta, 2 Flachdach grau; f 0 Satteldach, 1 Pultdach, 2 Walmdach;
+        # r Firstrichtung (rad), h Höhenstufe 0–3 (für Stufenschatten), c Farbton-Index [A]
+        dl = []; nt = [0, 0, 0]
+        for j2, g in enumerate(parzellen(poly, ea, e['id'], zone)):
+            hh = lambda q: h(e['id'] * 100003 + j2 * 17 + q)
+            if poly.area < 12 or hh(1) >= ziegel: t2 = 2
+            else: t2 = 1 if hh(2) < terra else 0
+            rr = affinity.rotate(g, -ea, origin=g.centroid, use_radians=True).bounds
+            bw, bt = rr[2]-rr[0], rr[3]-rr[1]
+            f2 = 0
+            if t2 != 2:
+                if g.area < 16: f2 = 1
+                elif max(bw, bt) / max(.1, min(bw, bt)) < 1.3 and g.area < 55 and hh(3) < .3: f2 = 2
+            rich = ea if hh(4) < .75 else ea + math.pi/2
+            if f2 == 1: rich = ea + math.pi/2 * (1 if bt > bw else 0)
+            dl.append(dict(p=flat(list(g.exterior.coords)[:-1]), t=t2, f=f2, r=round(rich, 2), h=int(hh(5)*4), c=int(hh(6)*5), s=1 if hh(7) < .5 else -1))
+            nt[t2] += 1
+            zaehl[(zone, t2)] = zaehl.get((zone, t2), 0) + 1
+        b['d'] = dl
+        b['m'] = 2 if nt[2] > nt[0] + nt[1] else (1 if nt[1] > nt[0] else 0)   # Hauptmaterial (Minikarte)
     k = poly.simplify(0.5, preserve_topology=True)
     if k.geom_type == 'Polygon' and len(k.exterior.coords) < len(poly.exterior.coords): b['k'] = flat(list(k.exterior.coords)[:-1])
     if e['id'] in WZ:
@@ -200,7 +269,7 @@ for e, t, poly, ang in roh_geb:
         if 'turm' in w: o['turm'] = turm_pos(list(poly.exterior.coords)[:-1], w['turm'])
         b['w'] = len(wz_out); wz_out.append(o)
     geb.append(b)
-print('Dächer je Ortsteil/Material:', sorted(zaehl.items()))
+print('Parzellen je Ortsteil/Material (0 Ziegel, 1 Terrakotta, 2 flach):', sorted(zaehl.items()))
 # Straßengraph für KI-Autos (gemeinsame OSM-Knoten)
 pos = {}
 for e in E:
@@ -231,7 +300,7 @@ for f in flaechen:
 out = dict(meta=dict(quelle='OpenStreetMap, Overpass-Abruf, Stand ' + d['osm3s']['timestamp_osm_base'],
                      lizenz='ODbL 1.0 – © OpenStreetMap-Mitwirkende', lat0=LAT0, lon0=LON0, mlat=MLAT, mlon=MLON,
                      x0=round(X0, 2), y0=round(Y0, 2), breite=round(W, 1), hoehe=round(H, 1),
-                     dachmaterial='geschätzt je Ortsteil (Fachprüfung Dächer 27.11.2026): Hohlziegel/flach saraceno 75/25, corso 60/40, alt 60/40, neu 30/70; Pseudozufall je OSM-ID; OSM enthält keine Dachdaten'),
+                     dachmaterial='V3: Hausparzellen je OSM-Umriss (Stilisierung wie Design v4.2, kein neuer Umriss) [A]; Material je Parzelle geschätzt je Ortsteil (Fachprüfung Dächer 27.11.2026): Ziegel/flach saraceno 75/25, corso 60/40, alt 60/40, neu 30/70, davon Terrakotta 10–12 % bzw. neu 50 %; Pseudozufall je OSM-ID; kein Luftbild; OSM enthält keine Dachdaten'),
            start=startpunkt, namen=namen, gebaeude=geb, strassen=strassen, flaechen=flaechen, wahrzeichen=wz_out,
            graph=dict(knoten=knoten, kanten=kanten))
 # Zusätzlich als JS, damit index.html auch ohne Server (Doppelklick, file://) läuft

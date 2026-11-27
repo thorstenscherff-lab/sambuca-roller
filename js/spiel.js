@@ -1,16 +1,16 @@
-/* Sambuca Roller, Testversion 2. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Testversion 3. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
 const T0 = performance.now();
-const VERSION = 'v2.0-test';
+const VERSION = 'v3.0-test';
 const FARBE = {
   feld: '#b9a066', feldDunkel: '#a88f58', baum: '#4f5a2b', baumHell: '#66733a',
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
   parkplatz: '#6b6966', friedhof: '#7b8056',
   rand: '#1f1c1e', asphalt: '#5d5a55', asphaltHell: '#67645e', mittellinie: '#d8d0b4',
   fussweg: '#bfae8a', treppe: '#a8987a', feldweg: '#9b8458',
-  schatten: 'rgba(20,14,10,0.42)', kante: '#2a2420',
+  schatten: 'rgba(24,18,16,0.55)', kante: '#2a2420',
   // Dächer nach Fachprüfung 27.11.2026 [A]: alte Hohlziegel verwittert (4 Töne je Haus), Neubau-Ziegel rot, Flachdach grau (Bauvorgabe 26.11.)
   ziegelAlt: ['#9a6a50', '#a8785a', '#8a6b55', '#968677', '#a36e52'],
   ziegelNeu: ['#c0553a', '#b84f36', '#c96245'],
@@ -54,7 +54,9 @@ spiel.ll2w = (a, b) => ll2w(a, b); spiel.w2ll = (a, b) => w2ll(a, b);
 function vorbereiten() {
   W = D.meta.breite; H = D.meta.hoehe;
   gitterGeb = neuesGitter(); gitterStr = neuesGitter();
-  geb = D.gebaeude.map((b, i) => { const bb = bboxVon(b.p); insGitter(gitterGeb, bb, i, 4); return { ...b, bb, k: b.k || b.p, rahmen: dachRahmen(b, bb) }; });
+  geb = D.gebaeude.map((b, i) => { const bb = bboxVon(b.p); insGitter(gitterGeb, bb, i, 4);
+    const d = (b.d || []).map((q) => { const qb = bboxVon(q.p); return { ...q, bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
+    return { ...b, bb, k: b.k || b.p, rahmen: dachRahmen(b, bb), d }; });
   str = D.strassen.map((s, i) => { const bb = bboxVon(s.p); insGitter(gitterStr, bb, i, s.b); return { ...s, bb, name: s.n >= 0 ? D.namen[s.n] : '' }; });
   fl = D.flaechen.map((f) => ({ ...f, bb: bboxVon(f.p), name: f.n >= 0 ? D.namen[f.n] : '' }));
   wz = D.wahrzeichen;
@@ -132,13 +134,75 @@ function zeichneKachel(tx, ty) {
     g.fillStyle = FARBE.baumHell; g.beginPath(); g.arc((x - ox - r * .3) * s, (y - oy - r * .3) * s, r * .5 * s, 0, 7); g.fill(); }
   // 6 Schatten der Häuser (Licht oben links)
   g.fillStyle = FARBE.schatten; g.beginPath(); for (const b of bs) { const h = b.m === 3 ? 2.6 : 1.4; pfad(g, b.p.map((v, k) => v + (k % 2 ? h * 1.1 : h * .8)), s, ox, oy); g.closePath(); } g.fill();
-  // 7 Dächer
-  for (const b of bs) zeichneDach(g, b, s, ox, oy);
+  // 7 Dächer: Wahrzeichen wie V2, alle anderen als Hausparzellen im Stil von Design v4.5 (V3)
+  for (const b of bs) { if (b.m === 3 || !b.d.length) zeichneDach(g, b, s, ox, oy); else zeichneParzellen(g, b, s, ox, oy); }
   // 8 Durchfahrten (Passage unter Gebäuden): gestrichelt markieren
   for (const t of ss) { if (!t.d) continue; g.beginPath(); pfad(g, t.p, s, ox, oy); g.setLineDash([.8 * s, .8 * s]); g.strokeStyle = 'rgba(246,236,214,.75)'; g.lineWidth = .3 * s; g.stroke(); g.setLineDash([]); }
   // 9 Wahrzeichen-Zusätze (Kuppel, Turm)
   for (const w of wz) { if (w.kuppel) kuppel(g, w.kuppel, s, ox, oy); if (w.turm) turm(g, w.turm, s, ox, oy); }
   return c;
+}
+// V3: Dachstil nach Design v4.5 (Palette, Tusche-Konturen, Zweiton-Schattierung, Firstlinien, Hohlziegel-Reihen, Wassertanks),
+// gezeichnet auf Hausparzellen aus OSM-Umrissen (werkzeuge/baue_daten.py). Kein Luftbild. Flachdächer grau (Bauvorgabe t884u).
+const DACH = {
+  tinte: '#1a1618',
+  ziegel: ['#968674', '#8c7e6e', '#a0907c', '#84786a', '#92806c'],     // v4.5 ZIEGEL (graubraun, verwittert)
+  terra: ['#ba7e62', '#b0765c', '#c2886a', '#b47a5e', '#bc8266'],      // v4.5 TERRA (Terrakotta, verblasst)
+  flach: ['#a29e96', '#9a968f', '#aaa69d', '#938f89', '#9e9a91'],      // grau statt hell (Bauvorgabe 26.11. t884u), leicht warm [A]
+  first: '#e2d6be', bruestung: '#c6c3bb', flechte: 'rgba(118,116,104,.55)'
+};
+const LICHT = [-.7, -.7];  // Licht von oben links (Schatten nach unten rechts wie v4.5)
+function zeichneParzellen(g, b, s, ox, oy) {
+  const lw = (m, min = 1) => Math.max(min, m * s);
+  for (const q of b.d) {
+    // Stufenschatten: höhere Parzelle wirft kurzen Schatten auf die niedrigeren Nachbarn (nur innerhalb des Blocks)
+    if (q.h > 0) { g.save(); g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.clip();
+      const dx = q.h * .32, dy = q.h * .42; g.fillStyle = 'rgba(24,18,16,.42)'; g.beginPath(); pfad(g, q.p.map((v, k) => v + (k % 2 ? dy : dx)), s, ox, oy); g.closePath(); g.fill(); g.restore(); }
+    const pal = q.t === 2 ? DACH.flach : q.t === 1 ? DACH.terra : DACH.ziegel;
+    g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.fillStyle = pal[q.c % pal.length]; g.fill();
+    const R0 = q.rahmen; g.save(); g.clip();
+    g.translate((R0.cx - ox) * s, (R0.cy - oy) * s); g.rotate(q.r);
+    const X0 = R0.x0 * s - 2, X1 = R0.x1 * s + 2, Y0 = R0.y0 * s - 2, Y1 = R0.y1 * s + 2, ym = (R0.y0 + R0.y1) / 2 * s;
+    const ca = Math.cos(q.r), sa = Math.sin(q.r);
+    const licht = (vx, vy) => (vx * ca - vy * sa) * LICHT[0] + (vx * sa + vy * ca) * LICHT[1];
+    const ton = (w) => w > 0 ? 'rgba(255,242,222,.16)' : 'rgba(10,6,4,.24)';
+    const hid = b.i * 131 + q.c * 7 + Math.round(R0.cx * 10);
+    if (q.t === 2) { // Flachdach grau: Plattenfugen, Brüstung, Wassertank, Antenne
+      g.strokeStyle = 'rgba(70,68,64,.16)'; g.lineWidth = lw(.05); g.beginPath(); for (let x = X0; x < X1; x += 1.1 * s) { g.moveTo(x, Y0); g.lineTo(x, Y1); } for (let y = Y0; y < Y1; y += 1.1 * s) { g.moveTo(X0, y); g.lineTo(X1, y); } g.stroke();
+      g.restore();
+      g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.bruestung; g.lineWidth = lw(.5); g.stroke();
+      const fl = (R0.x1 - R0.x0) * (R0.y1 - R0.y0), u = hash(hid);
+      if (fl > 14 && u < .5) { const tx = (R0.cx + ca * R0.x0 * .45 - ox) * s, ty = (R0.cy + sa * R0.x0 * .45 - oy) * s, r = .55 * s;
+        g.fillStyle = 'rgba(24,18,16,.5)'; g.beginPath(); g.arc(tx + .3 * s, ty + .4 * s, r, 0, 7); g.fill();
+        g.fillStyle = u < .2 ? '#eceae4' : u < .38 ? '#96c4e2' : '#84888c'; g.beginPath(); g.arc(tx, ty, r, 0, 7); g.fill(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.08); g.stroke(); }
+      if (fl > 30 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
+    } else {
+      // Hohlziegel-Reihen quer zum First (dunkle Rinne, heller Rücken), Abstand ca. 0,42 m
+      const rp = .42 * s;
+      g.lineWidth = lw(.13); g.strokeStyle = 'rgba(28,18,14,.55)'; g.beginPath(); for (let x = X0; x < X1; x += rp) { g.moveTo(x, Y0); g.lineTo(x, Y1); } g.stroke();
+      g.lineWidth = lw(.06, .7); g.strokeStyle = 'rgba(255,236,212,.20)'; g.beginPath(); for (let x = X0 + rp / 2; x < X1; x += rp) { g.moveTo(x, Y0); g.lineTo(x, Y1); } g.stroke();
+      g.strokeStyle = 'rgba(28,18,14,.16)'; g.lineWidth = lw(.05, .6); g.beginPath(); for (let y = Y0; y < Y1; y += .45 * s) { g.moveTo(X0, y); g.lineTo(X1, y); } g.stroke();
+      if (q.f === 1) { // Pultdach: eine Fläche, hohe Kante mit Mörtel
+        g.fillStyle = ton(licht(0, q.s)); g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
+        const yf = q.s > 0 ? Y0 + 2 : Y1 - 2; g.strokeStyle = DACH.first; g.globalAlpha = .8; g.lineWidth = lw(.16); g.beginPath(); g.moveTo(X0, yf); g.lineTo(X1, yf); g.stroke(); g.globalAlpha = 1;
+      } else {
+        g.fillStyle = ton(licht(0, -1)); g.fillRect(X0, Y0, X1 - X0, ym - Y0);
+        g.fillStyle = ton(licht(0, 1)); g.fillRect(X0, ym, X1 - X0, Y1 - ym);
+        let e = 0;
+        if (q.f === 2) { e = Math.min((Y1 - Y0) / 2, (X1 - X0) / 2) - 2;
+          g.fillStyle = ton(licht(-1, 0)); g.beginPath(); g.moveTo(X0 + 2, Y0); g.lineTo(X0 + 2 + e, ym); g.lineTo(X0 + 2, Y1); g.closePath(); g.fill();
+          g.fillStyle = ton(licht(1, 0)); g.beginPath(); g.moveTo(X1 - 2, Y0); g.lineTo(X1 - 2 - e, ym); g.lineTo(X1 - 2, Y1); g.closePath(); g.fill(); }
+        // Firstlinie: Tusche, darauf heller Mörtel (v4.5 „clear ridge lines“)
+        const pfadFirst = () => { g.beginPath(); if (e > 0) { g.moveTo(X0 + 2, Y0); g.lineTo(X0 + 2 + e, ym); g.lineTo(X1 - 2 - e, ym); g.lineTo(X1 - 2, Y0); g.moveTo(X0 + 2, Y1); g.lineTo(X0 + 2 + e, ym); g.moveTo(X1 - 2 - e, ym); g.lineTo(X1 - 2, Y1); } else { g.moveTo(X0, ym); g.lineTo(X1, ym); } };
+        pfadFirst(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.24); g.stroke();
+        pfadFirst(); g.strokeStyle = DACH.first; g.lineWidth = lw(.11); g.stroke();
+      }
+      if (q.t === 0) { g.fillStyle = DACH.flechte; for (let j = 0; j < 3; j++) { const u = hash(hid * 3 + j), v = hash(hid * 5 + j * 3); if (u < .55) { g.beginPath(); g.arc(X0 + u / .55 * (X1 - X0), Y0 + v * (Y1 - Y0), (.2 + v * .3) * s, 0, 7); g.fill(); } } }
+      g.restore();
+    }
+    g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.14); g.stroke();
+  }
+  g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.3, 1.5); g.stroke();
 }
 function zeichneDach(g, b, s, ox, oy) {
   const [f, dunkel, hell] = FARBE.dach[b.m];
@@ -243,10 +307,20 @@ function zeichneMini() {
 }
 
 // ---------- Roller ----------
-const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, v: 0, aufStrasse: true, strasse: '' };
-function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: -2.25, vx: 0, vy: 0, lenk: 0, v: 0 }); }
+const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0, aufStrasse: true, strasse: '' };
+function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: -2.25, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0 }); }
 const eingabe = { tasten: new Set(), stickX: 0, stickY: 0, stickAn: false };
 const wrap = (w) => { while (w > Math.PI) w -= 2 * Math.PI; while (w < -Math.PI) w += 2 * Math.PI; return w; };
+// V3: Einspurmodell (Fahrradmodell) wie bei einem echten Roller. Der Kurs dreht sich nur, wenn der Roller rollt:
+// Gierrate = v · tan(Lenkwinkel) / Radstand. Der Lenkwinkel am Vorderrad ist sichtbar und folgt mit begrenzter Lenkgeschwindigkeit.
+// Großer Lenkeinschlag bei wenig Tempo, bei hohem Tempo begrenzt durch eine (spielerisch hohe) Querbeschleunigung [A].
+const RADSTAND = 1.3;            // m, typischer 125er-Roller ca. 1,3 m [A]
+const LENK_MAX = 0.80;           // rad (≈46°) Einschlag bei Schritttempo [A]; Wendekreis Mitte ≈ 2·1,3/tan(0,8) ≈ 2,5 m
+const QUER_MAX = 20;             // m/s² Grenze der Querbeschleunigung (arcade) [A]
+const LENK_SCHRITT = 1.05;       // rad (≈60°) nur im Schritttempo < 1,6 m/s: Wenden mit den Füßen nachhelfen, wie Fahrer es in Gassen tun [A]
+const LENK_RATE = 4.5;           // rad/s, wie schnell der Lenker einschlägt [A]
+function lenkGrenze(v) { v = Math.abs(v); const max = v < 1.6 ? LENK_SCHRITT : v < 2.6 ? LENK_SCHRITT + (LENK_MAX - LENK_SCHRITT) * (v - 1.6) : LENK_MAX; return Math.min(max, Math.atan(RADSTAND * QUER_MAX / Math.max(.01, v * v))); }
+spiel.lenkGrenze = lenkGrenze;
 // V2 (R6): Touch nur per Stick. Stick-Richtung = Fahrtrichtung (Bildschirm = Karte, Norden oben), Ausschlag = Tempo, loslassen = zügig ausrollen [A].
 // Tastatur (Desktop) bleibt klassisch: Pfeil hoch/W Gas, runter/S Bremse bzw. rückwärts, links/rechts lenken, Leertaste Bremse.
 function physik(dt) {
@@ -257,28 +331,37 @@ function physik(dt) {
   const vmax = R.aufStrasse ? 13.5 : 7;           // ~49 km/h auf Straßen, ~25 km/h abseits (wie V1)
   const m = Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY));
   const tastatur = k.size > 0;
+  const grenze = lenkGrenze(vf);
+  let deltaSoll = 0;
   if (!tastatur && eingabe.stickAn && m > .18) {
     const ziel = Math.atan2(eingabe.stickY, eingabe.stickX), diff = wrap(ziel - R.kurs);
-    const omega = 3.6 - 1.4 * Math.min(1, Math.abs(vf) / 13.5);           // rad/s, enger Wendekreis bei wenig Tempo [A]
-    R.kurs += Math.max(-omega * dt, Math.min(omega * dt, diff));
+    deltaSoll = Math.max(-grenze, Math.min(grenze, diff * 1.8));               // Lenker zeigt Richtung Stick, bis zum Anschlag
     const ausschlag = (m - .18) / .82;
-    const vZiel = ausschlag * vmax * (Math.abs(diff) > 1.9 ? .25 : 1 - .45 * Math.abs(diff) / 1.9);
+    let vZiel = ausschlag * vmax * (Math.abs(diff) > 1.9 ? .25 : 1 - .45 * Math.abs(diff) / 1.9);
+    if (Math.abs(diff) > 1.2) vZiel = Math.min(vZiel, 3.2);                     // zum Wenden abbremsen wie ein Fahrer (~11 km/h) [A]
+    if (Math.abs(diff) > 2.2) vZiel = Math.min(vZiel, 1.5);                     // Kehrtwende: Schritttempo, voller Einschlag (~5 km/h) [A]
+    R.wendet = Math.abs(diff) > .9;
     if (vf < vZiel) vf += (vf < 4 ? 7 : 4.6) * dt; else vf -= Math.min(vf - vZiel, 9 * dt);
     R.lenk = Math.max(-1, Math.min(1, diff * 2));
   } else if (tastatur) {
+    R.wendet = false;
     const gas = k.has('up') ? 1 : 0, bremse = k.has('down') || k.has('brake') ? 1 : 0;
     const lenkSoll = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
     R.lenk += (lenkSoll - R.lenk) * Math.min(1, dt * 10);
     if (gas > 0 && vf >= -0.3) vf += gas * (vf < 4 ? 6.5 : 4.2) * (vf < vmax ? 1 : -0.6) * dt;
     if (bremse > 0) { if (vf > 0.3) vf -= bremse * 13 * dt; else if (vf > -3 && !k.has('brake')) vf -= 2.5 * dt; }
     if (gas > 0 && vf < -0.3) vf += 10 * dt;
-    const lenkW = 0.62 / (1 + Math.abs(vf) * 0.11);
-    R.kurs += vf * Math.tan(lenkW * R.lenk) / 1.35 * dt;
-  } else { // nichts gedrückt: zügig ausrollen
+    deltaSoll = grenze * R.lenk;
+  } else { // nichts gedrückt: zügig ausrollen, Lenker geht langsam zurück
+    R.wendet = false;
     R.lenk *= Math.max(0, 1 - dt * 8);
+    deltaSoll = R.delta * Math.max(0, 1 - dt * 3);
     vf -= Math.sign(vf) * Math.min(Math.abs(vf), 4.5 * dt);
   }
+  R.delta += Math.max(-LENK_RATE * dt, Math.min(LENK_RATE * dt, deltaSoll - R.delta));
+  R.delta = Math.max(-LENK_SCHRITT, Math.min(LENK_SCHRITT, R.delta));
   vf -= vf * (R.aufStrasse ? 0.12 : 0.9) * dt + Math.sign(vf) * Math.min(Math.abs(vf), (R.aufStrasse ? 0.35 : 1.2) * dt);
+  R.kurs += vf * Math.tan(R.delta) / RADSTAND * dt;  // Einspurmodell: Drehung um das Hinterrad
   vl -= vl * Math.min(1, 9 * dt);                  // Seitenhaftung, leichtes Driften
   const nx = Math.cos(R.kurs), ny = Math.sin(R.kurs);
   R.vx = nx * vf - ny * vl; R.vy = ny * vf + nx * vl;
@@ -309,7 +392,7 @@ function kollision(dt = 1 / 60) {
     const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; R.vx *= .995; R.vy *= .995; }
     wandNx += nx; wandNy += ny;
   }
-  if (getroffen) { // Kurs sanft an die Wand anlegen (gleiten statt stehen bleiben)
+  if (getroffen && !R.wendet) { // Kurs sanft an die Wand anlegen (gleiten statt stehen bleiben); V3: nicht während einer gewollten Wende
     const v = Math.hypot(R.vx, R.vy);
     if (v > .8) { const vk = Math.atan2(R.vy, R.vx); const d = wrap(vk - R.kurs); if (Math.abs(d) < 1.75) R.kurs += d * Math.min(1, dt * 10); }
     else { const l = Math.hypot(wandNx, wandNy) || 1; const wegKurs = Math.atan2(wandNy / l, wandNx / l); const tan1 = wegKurs + Math.PI / 2, tan2 = wegKurs - Math.PI / 2; const ziel = Math.abs(wrap(tan1 - R.kurs)) < Math.abs(wrap(tan2 - R.kurs)) ? tan1 : tan2; const d = wrap(ziel - R.kurs); if (Math.abs(wrap(wegKurs - R.kurs)) > Math.PI / 2) R.kurs += d * Math.min(1, dt * 6); }
@@ -411,13 +494,16 @@ function zeichneRoller() {
   ctx.save(); ctx.translate(R.x, R.y); ctx.rotate(R.kurs); ctx.scale(ROLLER_GRAFIK, ROLLER_GRAFIK);
   ctx.strokeStyle = 'rgba(255,248,220,' + (.55 + .3 * Math.sin(performance.now() / 180)).toFixed(2) + ')'; ctx.lineWidth = .12; ctx.beginPath(); ctx.arc(0, 0, 1.45, 0, 7); ctx.stroke();
   ctx.fillStyle = 'rgba(15,10,8,.45)'; ctx.beginPath(); ctx.ellipse(.25, .35, 1.05, .45, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(.55, -.12, .55, .24); ctx.fillRect(-1.05, -.13, .5, .26);           // Räder
+  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-1.05, -.13, .5, .26);                                              // Hinterrad
+  const dl = R.delta;                                                                                            // V3: Lenkwinkel sichtbar
+  ctx.save(); ctx.translate(.78, 0); ctx.rotate(dl); ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-.28, -.12, .56, .24); ctx.restore(); // Vorderrad unter der Verkleidung
   ctx.fillStyle = '#7fd6bd'; ctx.strokeStyle = '#132622'; ctx.lineWidth = .08;
   ctx.beginPath(); ctx.moveTo(1.0, 0); ctx.quadraticCurveTo(.85, -.34, .2, -.33); ctx.lineTo(-.85, -.3); ctx.quadraticCurveTo(-1.1, 0, -.85, .3); ctx.lineTo(.2, .33); ctx.quadraticCurveTo(.85, .34, 1.0, 0); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = .1; ctx.beginPath(); ctx.moveTo(.72, -.42); ctx.lineTo(.72, .42); ctx.stroke(); // Lenker
+  ctx.save(); ctx.translate(1.0, 0); ctx.rotate(dl); ctx.fillStyle = '#1b1b1d'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = .04; ctx.beginPath(); (ctx.roundRect ? ctx.roundRect(-.24, -.11, .48, .22, .08) : ctx.rect(-.24, -.11, .48, .22)); ctx.fill(); ctx.stroke(); ctx.restore(); // Vorderrad (lenkt sichtbar ein)
+  ctx.save(); ctx.translate(.72, 0); ctx.rotate(dl); ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = .11; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, -.46); ctx.lineTo(0, .46); ctx.stroke(); ctx.fillStyle = '#2a2a2a'; ctx.fillRect(-.07, -.52, .14, .12); ctx.fillRect(-.07, .4, .14, .12); ctx.restore(); // Lenker dreht mit
   ctx.fillStyle = '#c84a3a'; ctx.beginPath(); ctx.ellipse(-.25, 0, .36, .3, 0, 0, 7); ctx.fill();           // Fahrer
   ctx.fillStyle = '#f4f1e6'; ctx.strokeStyle = '#222'; ctx.lineWidth = .06; ctx.beginPath(); ctx.arc(-.12, 0, .2, 0, 7); ctx.fill(); ctx.stroke(); // Helm
-  ctx.fillStyle = '#fff8c8'; ctx.beginPath(); ctx.arc(1.02, 0, .08, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(.72, 0); ctx.rotate(dl); ctx.fillStyle = '#fff8c8'; ctx.beginPath(); ctx.arc(.3, 0, .08, 0, 7); ctx.fill(); ctx.restore(); // Scheinwerfer am Lenker
   ctx.restore();
 }
 
@@ -438,9 +524,9 @@ window.addEventListener('touchstart', touchAn, { passive: true, once: true });
   zone.addEventListener('pointerdown', (e) => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { zone.setPointerCapture(id); } catch (_) {}
     const zr = zone.getBoundingClientRect(), br = basis.getBoundingClientRect(); const r = br.width / 2;
     mx = Math.max(zr.left + r, Math.min(zr.right - r, e.clientX)); my = Math.max(zr.top + r, Math.min(zr.bottom - r, e.clientY));
-    basis.style.left = (mx - zr.left - r) + 'px'; basis.style.top = (my - zr.top - r) + 'px'; basis.style.bottom = 'auto'; basis.classList.add('an'); setz(e); });
+    basis.style.left = (mx - zr.left - r) + 'px'; basis.style.top = (my - zr.top - r) + 'px'; basis.style.bottom = 'auto'; basis.style.right = 'auto'; basis.classList.add('an'); setz(e); });
   zone.addEventListener('pointermove', (e) => { if (e.pointerId === id) setz(e); });
-  const ende = (e) => { if (e.pointerId !== id) return; id = null; kn.style.transform = ''; eingabe.stickX = eingabe.stickY = 0; eingabe.stickAn = false; basis.classList.remove('an'); basis.style.left = basis.style.top = basis.style.bottom = ''; };
+  const ende = (e) => { if (e.pointerId !== id) return; id = null; kn.style.transform = ''; eingabe.stickX = eingabe.stickY = 0; eingabe.stickAn = false; basis.classList.remove('an'); basis.style.left = basis.style.top = basis.style.bottom = basis.style.right = ''; };
   zone.addEventListener('pointerup', ende); zone.addEventListener('pointercancel', ende); zone.addEventListener('lostpointercapture', ende);
 })();
 $('neustart').addEventListener('click', () => rollerStart());

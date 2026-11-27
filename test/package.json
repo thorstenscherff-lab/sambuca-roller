@@ -1,6 +1,6 @@
 {
   "name": "sambuca-roller-selbsttest",
   "private": true,
-  "description": "Selbsttest (Playwright, headless Chromium). Vorher im Ordner v1: python3 -m http.server 8765 --bind 127.0.0.1",
+  "description": "Selbsttest (Playwright, headless Chromium). Vorher im Ordner v3: python3 -m http.server 8767 --bind 127.0.0.1, im Ordner v2: python3 -m http.server 8766 --bind 127.0.0.1 (Vergleich)",
   "devDependencies": { "playwright": "1.65.1" }
 }
