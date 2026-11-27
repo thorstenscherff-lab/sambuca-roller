@@ -1,0 +1,5 @@
+// V4: Nachtest Knopf „Motor aufheulen“ (Beschriftung passt in den Knopf, gedrückt hoch/quer). Ausgabe: TEST_AUSGABE
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); for (const [n, w, h] of [['hoch', 390, 844], ['quer', 844, 390]]) { const c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 3, hasTouch: true, isMobile: true }); const p = await c.newPage(); await p.goto((process.env.V4_URL || 'http://127.0.0.1:8768/')); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit); await p.waitForTimeout(800);
+ const r = await p.evaluate(() => { const k = document.getElementById('aufheulen'), t = k.querySelector('.ah-txt'); const a = k.getBoundingClientRect(), b = t.getBoundingClientRect(); return { knopf: [a.left, a.right], text: [b.left, b.right], passt: b.left >= a.left + 2 && b.right <= a.right - 2 }; }); console.log(n, JSON.stringify(r));
+ await p.screenshot({ path: require('path').join(process.env.TEST_AUSGABE || 'ergebnis', `v4_k_${n}_knopf_ruhe.png`) }); await c.close(); } await b.close(); })();

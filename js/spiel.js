@@ -1,9 +1,9 @@
-/* Sambuca Roller, Testversion 3. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Testversion 4. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
 const T0 = performance.now();
-const VERSION = 'v3.0-test';
+const VERSION = 'v4.0-test';
 const FARBE = {
   feld: '#b9a066', feldDunkel: '#a88f58', baum: '#4f5a2b', baumHell: '#66733a',
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -149,7 +149,11 @@ const DACH = {
   ziegel: ['#968674', '#8c7e6e', '#a0907c', '#84786a', '#92806c'],     // v4.5 ZIEGEL (graubraun, verwittert)
   terra: ['#ba7e62', '#b0765c', '#c2886a', '#b47a5e', '#bc8266'],      // v4.5 TERRA (Terrakotta, verblasst)
   flach: ['#a29e96', '#9a968f', '#aaa69d', '#938f89', '#9e9a91'],      // grau statt hell (Bauvorgabe 26.11. t884u), leicht warm [A]
-  first: '#e2d6be', bruestung: '#c6c3bb', flechte: 'rgba(118,116,104,.55)'
+  first: '#e2d6be', bruestung: '#c6c3bb', flechte: 'rgba(118,116,104,.55)',
+  // V4: Tonziegel (coppi siciliani), gebrannter Ton in Ocker- bis Rotbrauntönen, alt und verwittert bzw. neuere Terrakotta [A]
+  tonZ: ['#b77650', '#a9694a', '#c08658', '#9d6145', '#b27052', '#c5905f', '#a7734f'], tonRinne: '#7a4a34',
+  terraZ: ['#c8693f', '#d07548', '#bd5f38', '#c97a4c', '#b9653f'], terraRinne: '#8a4128',
+  verwittert: '#8f8170'
 };
 const LICHT = [-.7, -.7];  // Licht von oben links (Schatten nach unten rechts wie v4.5)
 function zeichneParzellen(g, b, s, ox, oy) {
@@ -158,14 +162,14 @@ function zeichneParzellen(g, b, s, ox, oy) {
     // Stufenschatten: höhere Parzelle wirft kurzen Schatten auf die niedrigeren Nachbarn (nur innerhalb des Blocks)
     if (q.h > 0) { g.save(); g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.clip();
       const dx = q.h * .32, dy = q.h * .42; g.fillStyle = 'rgba(24,18,16,.42)'; g.beginPath(); pfad(g, q.p.map((v, k) => v + (k % 2 ? dy : dx)), s, ox, oy); g.closePath(); g.fill(); g.restore(); }
-    const pal = q.t === 2 ? DACH.flach : q.t === 1 ? DACH.terra : DACH.ziegel;
+    const pal = q.t === 2 ? DACH.flach : q.t === 1 ? [DACH.terraRinne] : [DACH.tonRinne];
     g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.fillStyle = pal[q.c % pal.length]; g.fill();
     const R0 = q.rahmen; g.save(); g.clip();
     g.translate((R0.cx - ox) * s, (R0.cy - oy) * s); g.rotate(q.r);
     const X0 = R0.x0 * s - 2, X1 = R0.x1 * s + 2, Y0 = R0.y0 * s - 2, Y1 = R0.y1 * s + 2, ym = (R0.y0 + R0.y1) / 2 * s;
     const ca = Math.cos(q.r), sa = Math.sin(q.r);
     const licht = (vx, vy) => (vx * ca - vy * sa) * LICHT[0] + (vx * sa + vy * ca) * LICHT[1];
-    const ton = (w) => w > 0 ? 'rgba(255,242,222,.16)' : 'rgba(10,6,4,.24)';
+    const ton = (w) => w > 0 ? 'rgba(255,236,206,.10)' : 'rgba(30,10,0,.20)';
     const hid = b.i * 131 + q.c * 7 + Math.round(R0.cx * 10);
     if (q.t === 2) { // Flachdach grau: Plattenfugen, Brüstung, Wassertank, Antenne
       g.strokeStyle = 'rgba(70,68,64,.16)'; g.lineWidth = lw(.05); g.beginPath(); for (let x = X0; x < X1; x += 1.1 * s) { g.moveTo(x, Y0); g.lineTo(x, Y1); } for (let y = Y0; y < Y1; y += 1.1 * s) { g.moveTo(X0, y); g.lineTo(X1, y); } g.stroke();
@@ -177,11 +181,32 @@ function zeichneParzellen(g, b, s, ox, oy) {
         g.fillStyle = u < .2 ? '#eceae4' : u < .38 ? '#96c4e2' : '#84888c'; g.beginPath(); g.arc(tx, ty, r, 0, 7); g.fill(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.08); g.stroke(); }
       if (fl > 30 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
     } else {
-      // Hohlziegel-Reihen quer zum First (dunkle Rinne, heller Rücken), Abstand ca. 0,42 m
-      const rp = .42 * s;
-      g.lineWidth = lw(.13); g.strokeStyle = 'rgba(28,18,14,.55)'; g.beginPath(); for (let x = X0; x < X1; x += rp) { g.moveTo(x, Y0); g.lineTo(x, Y1); } g.stroke();
-      g.lineWidth = lw(.06, .7); g.strokeStyle = 'rgba(255,236,212,.20)'; g.beginPath(); for (let x = X0 + rp / 2; x < X1; x += rp) { g.moveTo(x, Y0); g.lineTo(x, Y1); } g.stroke();
-      g.strokeStyle = 'rgba(28,18,14,.16)'; g.lineWidth = lw(.05, .6); g.beginPath(); for (let y = Y0; y < Y1; y += .45 * s) { g.moveTo(X0, y); g.lineTo(X1, y); } g.stroke();
+      // V4 (t937u „sieht aus wie Wellblech“): echte Tonziegel (coppi siciliani) Stück für Stück. Abwechselnd Rinnenziegel (unten, dunkler)
+      // und Deckziegel (oben, heller, gewölbt), je Ziegel ca. 0,5 m lang, versetzt, jeder Ziegel mit eigenem Tonton, unteres Ende mit Schattenkante,
+      // einzelne verwitterte bzw. graue Ziegel. Gebündelt je Farbe in Path2D (schnell). Stilisierung, Maße [A].
+      const pal2 = q.t === 1 ? DACH.terraZ : DACH.tonZ, rinne = q.t === 1 ? DACH.terraRinne : DACH.tonRinne;
+      const pfade = pal2.map(() => new Path2D()), pfR = new Path2D(), pfS = new Path2D(), pfH = new Path2D(), pfW = new Path2D();
+      const teil = .26 * s, zl = .48 * s, kb = .24 * s; let col = 0; const pfD = new Path2D();
+      for (let x = X0; x < X1; x += teil, col++) {
+        const deck = col % 2 === 1; const off = hash(hid * 7 + col) * zl; let k = 0;
+        if (!deck) { pfR.rect(x, Y0, teil + .5, Y1 - Y0); continue; }
+        const xm = x + teil / 2;
+        for (let y = Y0 - off; y < Y1; y += zl, k++) {
+          const u = hash(hid * 977 + col * 131 + k), unten = (q.f === 1 ? q.s > 0 : y + zl / 2 >= ym); // Traufseite: Ziegel wird dort breiter (konisch)
+          const w = u < .10 ? pfW : pfade[Math.floor(u * 997) % pfade.length];
+          const bo = unten ? kb * .78 : kb, bu = unten ? kb : kb * .78, y2 = y + zl + .03 * s; // leichte Überlappung
+          w.moveTo(xm - bo / 2, y); w.lineTo(xm + bo / 2, y); w.lineTo(xm + bu / 2, y2); w.lineTo(xm - bu / 2, y2); w.closePath();
+          pfD.moveTo(xm - bo / 2, y); pfD.lineTo(xm - bo / 2 + bo * .26, y); pfD.lineTo(xm - bu / 2 + bu * .26, y2); pfD.lineTo(xm - bu / 2, y2); pfD.closePath(); // Wölbung, Schattenseite
+          pfH.rect(xm + kb * .06, y + .04 * s, kb * .18, zl * .8);                                     // Wölbung, Lichtkante
+          pfS.rect(xm - kb / 2, unten ? y2 - .07 * s : y, kb, .07 * s);                                  // Fuge am überdeckten Ende
+        }
+      }
+      g.fillStyle = rinne; g.fill(pfR);
+      pal2.forEach((c, i) => { g.fillStyle = c; g.fill(pfade[i]); });
+      g.fillStyle = DACH.verwittert; g.fill(pfW);
+      g.fillStyle = 'rgba(40,16,6,.26)'; g.fill(pfD);
+      g.fillStyle = 'rgba(255,226,190,.24)'; g.fill(pfH);
+      g.fillStyle = 'rgba(40,18,8,.30)'; g.fill(pfS);
       if (q.f === 1) { // Pultdach: eine Fläche, hohe Kante mit Mörtel
         g.fillStyle = ton(licht(0, q.s)); g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
         const yf = q.s > 0 ? Y0 + 2 : Y1 - 2; g.strokeStyle = DACH.first; g.globalAlpha = .8; g.lineWidth = lw(.16); g.beginPath(); g.moveTo(X0, yf); g.lineTo(X1, yf); g.stroke(); g.globalAlpha = 1;
@@ -298,22 +323,36 @@ function miniVorbereiten() {
   for (const f of fl) { if (f.t !== 'platz') continue; g.beginPath(); pfad(g, f.p, MINI_S, 0, 0); g.fillStyle = '#e2d3a8'; g.fill(); }
   for (const b of geb) { g.beginPath(); pfad(g, b.p, MINI_S, 0, 0); g.fillStyle = b.m === 3 ? '#f0b070' : '#8a6f58'; g.fill(); }
 }
+function zeichneOrt(o, X, Y) {
+  // Stecknadel mit Schraubenschlüssel, Schild „Werkstatt“ (Gattungsname, kein Betrieb) [A]
+  ctx.save(); ctx.translate(X, Y);
+  ctx.fillStyle = 'rgba(20,14,10,.4)'; ctx.beginPath(); ctx.ellipse(2, 2, 7, 3, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e8792f'; ctx.strokeStyle = '#1a1618'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-4, -8, -14, -14, -14, -26); ctx.arc(0, -26, 14, Math.PI, 0); ctx.bezierCurveTo(14, -14, 4, -8, 0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#fff6e0'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-5, -20); ctx.lineTo(5, -32); ctx.stroke();
+  ctx.beginPath(); ctx.arc(6, -33, 3.5, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(-6, -19, 3.5, 0, 7); ctx.stroke();
+  const t = 'Werkstatt'; ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center'; const b = ctx.measureText(t).width + 12;
+  ctx.fillStyle = 'rgba(31,28,30,.82)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-b / 2, -60, b, 18, 9) : ctx.rect(-b / 2, -60, b, 18); ctx.fill(); ctx.fillStyle = '#ffd7a8'; ctx.fillText(t, 0, -47);
+  ctx.restore();
+}
 function zeichneMini() {
   const m = $('mini'); const px = Math.round(116 * dpr); if (m.width !== px) { m.width = m.height = px; }
   const g = m.getContext('2d'); const z = 1.0 * dpr; // 1 css-px Mini = 1/0.35 m -> Sicht ~330 m
   g.fillStyle = '#3c372f'; g.fillRect(0, 0, px, px);
   g.save(); g.translate(px / 2, px / 2); g.scale(z, z); g.translate(-R.x * MINI_S, -R.y * MINI_S); g.drawImage(miniBild, 0, 0); g.restore();
+  for (const o of (D.orte || [])) { const X = px / 2 + (o.c[0] - R.x) * MINI_S * z, Y = px / 2 + (o.c[1] - R.y) * MINI_S * z; if (X > 0 && Y > 0 && X < px && Y < px) { g.fillStyle = '#e8792f'; g.strokeStyle = '#1a1618'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(X, Y, 4 * dpr, 0, 7); g.fill(); g.stroke(); } }
   g.save(); g.translate(px / 2, px / 2); g.rotate(R.kurs); g.fillStyle = '#7fe0c0'; g.strokeStyle = '#1f1c1e'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.moveTo(7 * dpr, 0); g.lineTo(-5 * dpr, -5 * dpr); g.lineTo(-3 * dpr, 0); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 
 // ---------- Roller ----------
 const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0, aufStrasse: true, strasse: '' };
-function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: -2.25, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0 }); }
+function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: D.startkurs ?? -2.25, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0 }); }
 const eingabe = { tasten: new Set(), stickX: 0, stickY: 0, stickAn: false };
 const wrap = (w) => { while (w > Math.PI) w -= 2 * Math.PI; while (w < -Math.PI) w += 2 * Math.PI; return w; };
 // V3: Einspurmodell (Fahrradmodell) wie bei einem echten Roller. Der Kurs dreht sich nur, wenn der Roller rollt:
 // Gierrate = v · tan(Lenkwinkel) / Radstand. Der Lenkwinkel am Vorderrad ist sichtbar und folgt mit begrenzter Lenkgeschwindigkeit.
 // Großer Lenkeinschlag bei wenig Tempo, bei hohem Tempo begrenzt durch eine (spielerisch hohe) Querbeschleunigung [A].
+const VMAX_STRASSE = 16.5;       // m/s ≈ 59 km/h Höchsttempo auf Straßen (V4, t937u „etwas schneller“; V3 13,5) [A]
+spiel.vmax = VMAX_STRASSE;
 const RADSTAND = 1.3;            // m, typischer 125er-Roller ca. 1,3 m [A]
 const LENK_MAX = 0.80;           // rad (≈46°) Einschlag bei Schritttempo [A]; Wendekreis Mitte ≈ 2·1,3/tan(0,8) ≈ 2,5 m
 const QUER_MAX = 20;             // m/s² Grenze der Querbeschleunigung (arcade) [A]
@@ -328,7 +367,7 @@ function physik(dt) {
   const fx0 = Math.cos(R.kurs), fy0 = Math.sin(R.kurs);
   let vf = R.vx * fx0 + R.vy * fy0; let vl = -R.vx * fy0 + R.vy * fx0;
   strasseAktualisieren();
-  const vmax = R.aufStrasse ? 13.5 : 7;           // ~49 km/h auf Straßen, ~25 km/h abseits (wie V1)
+  const vmax = R.aufStrasse ? VMAX_STRASSE : 7;   // V4: ~59 km/h auf Straßen (V3: 13,5 m/s ≈ 49 km/h), ~25 km/h abseits
   const m = Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY));
   const tastatur = k.size > 0;
   const grenze = lenkGrenze(vf);
@@ -341,14 +380,14 @@ function physik(dt) {
     if (Math.abs(diff) > 1.2) vZiel = Math.min(vZiel, 3.2);                     // zum Wenden abbremsen wie ein Fahrer (~11 km/h) [A]
     if (Math.abs(diff) > 2.2) vZiel = Math.min(vZiel, 1.5);                     // Kehrtwende: Schritttempo, voller Einschlag (~5 km/h) [A]
     R.wendet = Math.abs(diff) > .9;
-    if (vf < vZiel) vf += (vf < 4 ? 7 : 4.6) * dt; else vf -= Math.min(vf - vZiel, 9 * dt);
+    if (vf < vZiel) vf += (vf < 4 ? 7 : vf < 13.5 ? 4.6 : 3.2) * dt; else vf -= Math.min(vf - vZiel, 9 * dt);
     R.lenk = Math.max(-1, Math.min(1, diff * 2));
   } else if (tastatur) {
     R.wendet = false;
     const gas = k.has('up') ? 1 : 0, bremse = k.has('down') || k.has('brake') ? 1 : 0;
     const lenkSoll = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
     R.lenk += (lenkSoll - R.lenk) * Math.min(1, dt * 10);
-    if (gas > 0 && vf >= -0.3) vf += gas * (vf < 4 ? 6.5 : 4.2) * (vf < vmax ? 1 : -0.6) * dt;
+    if (gas > 0 && vf >= -0.3) vf += gas * (vf < 4 ? 6.5 : vf < 13.5 ? 4.2 : 3.0) * (vf < vmax ? 1 : -0.6) * dt;
     if (bremse > 0) { if (vf > 0.3) vf -= bremse * 13 * dt; else if (vf > -3 && !k.has('brake')) vf -= 2.5 * dt; }
     if (gas > 0 && vf < -0.3) vf += 10 * dt;
     deltaSoll = grenze * R.lenk;
@@ -476,6 +515,8 @@ function zeichne(dt) {
   for (const w of wz) { const X = (w.c[0] - ox) * kam.z, Y = (w.c[1] - oy) * kam.z; if (X < -60 || X > vw + 60 || Y < -20 || Y > vh + 20) continue;
     const t = '✝ '.repeat(w.k === 'kirche' ? 1 : 0) + w.n; const b = ctx.measureText(t).width + 12;
     ctx.fillStyle = 'rgba(31,28,30,.72)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(X - b / 2, Y - 9, b, 18, 9) : ctx.rect(X - b / 2, Y - 9, b, 18); ctx.fill(); ctx.fillStyle = '#f6e7bf'; ctx.fillText(t, X, Y + 4); }
+  // V4: Orte aus der bestätigten Ortsliste (fiktiv dargestellt, ohne Firmenname): Roller-Werkstatt
+  for (const o of (D.orte || [])) { const X = (o.c[0] - ox) * kam.z, Y = (o.c[1] - oy) * kam.z; if (X < -60 || X > vw + 60 || Y < -60 || Y > vh + 20) continue; zeichneOrt(o, X, Y); }
   // Fahrzeuge über den Namensschildern, damit der Roller nie verdeckt wird
   ctx.setTransform(z, 0, 0, z, -ox * z, -oy * z);
   for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) zeichneAuto(a);
@@ -491,7 +532,8 @@ function zeichneAuto(a) {
   ctx.restore();
 }
 function zeichneRoller() {
-  ctx.save(); ctx.translate(R.x, R.y); ctx.rotate(R.kurs); ctx.scale(ROLLER_GRAFIK, ROLLER_GRAFIK);
+  ctx.save(); if (ton.aufheulen) { const z = performance.now() / 1000; ctx.fillStyle = 'rgba(200,196,188,.45)'; for (let i = 0; i < 4; i++) { const ph = (z * 2.5 + i / 4) % 1, ax = R.x - Math.cos(R.kurs) * (2.3 + ph * 2.2), ay = R.y - Math.sin(R.kurs) * (2.3 + ph * 2.2); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(ax, ay, .3 + ph * .9, 0, 7); ctx.fill(); } ctx.globalAlpha = 1; }
+  ctx.translate(R.x + (ton.aufheulen ? (Math.random() - .5) * .08 : 0), R.y + (ton.aufheulen ? (Math.random() - .5) * .08 : 0)); ctx.rotate(R.kurs); ctx.scale(ROLLER_GRAFIK, ROLLER_GRAFIK);
   ctx.strokeStyle = 'rgba(255,248,220,' + (.55 + .3 * Math.sin(performance.now() / 180)).toFixed(2) + ')'; ctx.lineWidth = .12; ctx.beginPath(); ctx.arc(0, 0, 1.45, 0, 7); ctx.stroke();
   ctx.fillStyle = 'rgba(15,10,8,.45)'; ctx.beginPath(); ctx.ellipse(.25, .35, 1.05, .45, 0, 0, 7); ctx.fill();
   ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-1.05, -.13, .5, .26);                                              // Hinterrad
@@ -532,12 +574,52 @@ window.addEventListener('touchstart', touchAn, { passive: true, once: true });
 $('neustart').addEventListener('click', () => rollerStart());
 ['gesturestart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
+
+// ---------- V4: Rollergeräusch, selbst synthetisiert mit WebAudio (keine Tondatei, keine fremde Quelle) ----------
+// Einzylinder-Viertakter grob nachgebildet: Sägezahn + Rechteck auf der Zündfrequenz, Tiefpass, etwas gefiltertes Rauschen (Auspuff).
+// Drehzahl folgt Tempo und Gasstellung, Leerlauf ca. 1.500/min. Der Ton startet erst nach der ersten Berührung bzw. Taste (Autoplay-Regel). [A]
+const ton = spiel.ton = { status: 'aus', drehzahl: 0, frequenz: 0, aufheulen: false, an: true };
+let AC = null, tonKnoten = null;
+function tonStarten() {
+  if (AC || !ton.an) { if (AC && AC.state === 'suspended') AC.resume(); return; }
+  const K = window.AudioContext || window.webkitAudioContext; if (!K) { ton.status = 'nicht unterstützt'; return; }
+  AC = new K(); const o1 = AC.createOscillator(), o2 = AC.createOscillator(), lp = AC.createBiquadFilter(), g1 = AC.createGain(), g2 = AC.createGain(), mg = AC.createGain();
+  o1.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = -1200; lp.type = 'lowpass'; lp.Q.value = 4; g2.gain.value = .35;
+  const n = AC.createBufferSource(), buf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  n.buffer = buf; n.loop = true; const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; const gn = AC.createGain();
+  o1.connect(g1); o2.connect(g2); g2.connect(g1); g1.connect(lp); n.connect(bp); bp.connect(gn); gn.connect(lp); lp.connect(mg); mg.connect(AC.destination);
+  mg.gain.value = 0; o1.start(); o2.start(); n.start();
+  tonKnoten = { o1, o2, lp, mg, gn, bp }; ton.status = AC.state;
+  AC.onstatechange = () => { ton.status = AC.state; };
+}
+function tonAktualisieren(dt) {
+  if (!AC || !tonKnoten) return;
+  const v = Math.abs(R.v), gasStick = eingabe.stickAn ? Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY)) : 0, gasTaste = eingabe.tasten.has('up') ? 1 : 0;
+  const ziel = ton.aufheulen ? 1 : Math.min(1, .12 + .72 * Math.min(1, v / VMAX_STRASSE) + .16 * Math.max(gasStick, gasTaste));
+  ton.drehzahl += (ziel - ton.drehzahl) * Math.min(1, dt * (ziel > ton.drehzahl ? (ton.aufheulen ? 7 : 4) : 2.5));
+  const r = ton.drehzahl, f = 26 + r * 118 + (ton.aufheulen ? Math.sin(performance.now() / 45) * 3 : 0); ton.frequenz = f;
+  const t = AC.currentTime, k = tonKnoten;
+  k.o1.frequency.setTargetAtTime(f, t, .03); k.o2.frequency.setTargetAtTime(f, t, .03);
+  k.lp.frequency.setTargetAtTime(260 + r * 2200, t, .05); k.bp.frequency.setTargetAtTime(f * 6, t, .05);
+  k.gn.gain.setTargetAtTime(.25 + r * .6, t, .05); k.mg.gain.setTargetAtTime(ton.an ? .07 + r * .13 : 0, t, .05);
+}
+['pointerdown', 'keydown', 'touchstart'].forEach((n) => window.addEventListener(n, tonStarten, { passive: true }));
+// Knopf „Motor aufheulen“ (links unten, getrennt vom Stick rechts). Tastatur: H halten.
+(function aufheulKnopf() {
+  const k = $('aufheulen'); if (!k) return;
+  const an = (e) => { e.preventDefault(); tonStarten(); ton.aufheulen = true; k.classList.add('an'); try { k.setPointerCapture(e.pointerId); } catch (_) {} };
+  const aus = () => { ton.aufheulen = false; k.classList.remove('an'); };
+  k.addEventListener('pointerdown', an); ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => k.addEventListener(n, aus));
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyH') { ton.aufheulen = true; k.classList.add('an'); } if (e.code === 'KeyT') ton.an = !ton.an; });
+  window.addEventListener('keyup', (e) => { if (e.code === 'KeyH') aus(); });
+})();
+
 // ---------- Schleife ----------
 let zuletzt = 0, akku = 0, fpsZeit = 0, fpsZaehl = 0, hudZeit = 0;
 function schleife(t) {
   const dt = Math.min(.1, (t - zuletzt) / 1000 || 0); zuletzt = t;
   akku += dt; const SCHRITT = 1 / 60; let n = 0; while (akku >= SCHRITT && n < 6) { physik(SCHRITT); autosBewegen(SCHRITT); akku -= SCHRITT; n++; } if (n === 6) akku = 0;
-  zeichne(dt);
+  zeichne(dt); tonAktualisieren(dt);
   spiel.frames++; fpsZaehl++; fpsZeit += dt; if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) $('fps').textContent = spiel.fps + ' fps'; }
   hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
   if (!spiel.bereit) { spiel.bereit = true; spiel.ladeMs = Math.round(performance.now()); $('laden').classList.add('weg'); }

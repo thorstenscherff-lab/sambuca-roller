@@ -293,15 +293,36 @@ for s in strassen:
             kanten.append(dict(a=ki(seg[0]), b=ki(seg[-1]), p=flat([pos[x] for x in seg]), w=s['b']))
             start = j
 for s in strassen: del s['nd']
-startpunkt = None
+startpunkt = None; startkurs = -2.25
 for f in flaechen:
     if f['n'] >= 0 and namen[f['n']] == 'Piazza della Vittoria':
         pp = f['p']; startpunkt = [round(sum(pp[0::2])/(len(pp)/2), 1), round(sum(pp[1::2])/(len(pp)/2), 1)]
+# V4 (Backlog B1, Entscheidung laut Alfred 28.11. 00:13, [T] t807u Treffpunkt): Start auf der Strada Comunale Delfino
+# (OSM way 1077949473), Punkt in der Mitte der Weglänge, Blick entlang der Straße Richtung Ort (Westende) [A]
+for e in E:
+    if e['type'] == 'way' and e['id'] == 1077949473:
+        q = [p(g) for g in e['geometry']]
+        L = [0.0]
+        for k in range(1, len(q)): L.append(L[-1] + math.hypot(q[k][0]-q[k-1][0], q[k][1]-q[k-1][1]))
+        ziel = L[-1] / 2
+        for k in range(1, len(q)):
+            if L[k] >= ziel:
+                t = (ziel - L[k-1]) / max(1e-9, L[k] - L[k-1]); a0, b0 = q[k-1], q[k]
+                startpunkt = [round(a0[0] + (b0[0]-a0[0])*t, 1), round(a0[1] + (b0[1]-a0[1])*t, 1)]
+                w0, w1 = (q[0], q[-1]) if q[0][0] < q[-1][0] else (q[-1], q[0])   # Westende
+                richt = math.atan2(a0[1]-b0[1], a0[0]-b0[0]) if math.hypot(a0[0]-w0[0], a0[1]-w0[1]) < math.hypot(b0[0]-w0[0], b0[1]-w0[1]) else math.atan2(b0[1]-a0[1], b0[0]-a0[0])
+                startkurs = round(richt, 3); break
+# V4: Orte aus der bestätigten Ortsliste (pois.py, Thorsten [T] „richtige Liste“; V30). Darstellung fiktiv, ohne Firmennamen.
+# Polizeistation: in keiner bestätigten Quelle -> nicht eingebaut. Zweite Roller-Werkstatt (t819u): nur Straße belegt, Hausnr.-Lage offen -> nicht eingebaut.
+ORTE_BESTAETIGT = [dict(t='werkstatt', lat=37.6505, lon=13.108451, quelle='pois.py Z. 92 (Kategorie workshop, Roller-Werkstatt laut [T] t819u)')]
+orte = []
+for o in ORTE_BESTAETIGT:
+    x, y = p(dict(lat=o['lat'], lon=o['lon'])); orte.append(dict(t=o['t'], c=[round(x, 1), round(y, 1)]))
 out = dict(meta=dict(quelle='OpenStreetMap, Overpass-Abruf, Stand ' + d['osm3s']['timestamp_osm_base'],
                      lizenz='ODbL 1.0 – © OpenStreetMap-Mitwirkende', lat0=LAT0, lon0=LON0, mlat=MLAT, mlon=MLON,
                      x0=round(X0, 2), y0=round(Y0, 2), breite=round(W, 1), hoehe=round(H, 1),
                      dachmaterial='V3: Hausparzellen je OSM-Umriss (Stilisierung wie Design v4.2, kein neuer Umriss) [A]; Material je Parzelle geschätzt je Ortsteil (Fachprüfung Dächer 27.11.2026): Ziegel/flach saraceno 75/25, corso 60/40, alt 60/40, neu 30/70, davon Terrakotta 10–12 % bzw. neu 50 %; Pseudozufall je OSM-ID; kein Luftbild; OSM enthält keine Dachdaten'),
-           start=startpunkt, namen=namen, gebaeude=geb, strassen=strassen, flaechen=flaechen, wahrzeichen=wz_out,
+           start=startpunkt, startkurs=startkurs, orte=orte, namen=namen, gebaeude=geb, strassen=strassen, flaechen=flaechen, wahrzeichen=wz_out,
            graph=dict(knoten=knoten, kanten=kanten))
 # Zusätzlich als JS, damit index.html auch ohne Server (Doppelklick, file://) läuft
 open(OUT[:-5] + '.js', 'w').write('window.SAMBUCA_DATEN=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n')
