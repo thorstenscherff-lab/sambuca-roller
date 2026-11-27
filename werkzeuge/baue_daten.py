@@ -87,7 +87,7 @@ BREITE = dict(secondary=8.5, tertiary=7.5, unclassified=6.5, residential=5.5, li
 FAHRBAR_KI = {'secondary', 'tertiary', 'unclassified', 'residential', 'living_street'}
 def h(i):  # deterministischer Pseudozufall je OSM-ID
     return int(hashlib.md5(str(i).encode()).hexdigest()[:8], 16)/0xffffffff
-geb, strassen, flaechen, wz_out, namen = [], [], [], [], []
+geb, strassen, flaechen, wz_out, namen, roh_geb = [], [], [], [], [], []
 def nid(n):
     if n not in namen: namen.append(n)
     return namen.index(n)
@@ -103,19 +103,7 @@ for e in E:
         r = poly.minimum_rotated_rectangle.exterior.coords
         a1 = math.hypot(r[1][0]-r[0][0], r[1][1]-r[0][1]); a2 = math.hypot(r[2][0]-r[1][0], r[2][1]-r[1][1])
         ang = math.atan2(r[1][1]-r[0][1], r[1][0]-r[0][0]) if a1 >= a2 else math.atan2(r[2][1]-r[1][1], r[2][0]-r[1][0])
-        # Dachmaterial: OSM hat keine Dachdaten -> Pseudozufall je OSM-ID mit geschätzten runden Anteilen (Hohlziegel 80 %, Terrakotta 10 %, Flach grau 10 %) [A]
-        if e['id'] in WZ: mat = 3
-        else:
-            z = h(e['id']); mat = 0 if z < .80 else (1 if z < .90 else 2)
-            if poly.area < 12: mat = 2
-        b = dict(p=flat(list(poly.exterior.coords)[:-1]), m=mat, a=round(ang, 3), i=e['id'])
-        if e['id'] in WZ:
-            w = WZ[e['id']]; c = poly.centroid
-            o = dict(id=e['id'], n=w['n'], k=w['k'], c=[round(c.x, 1), round(c.y, 1)], osm=t.get('name', ''))
-            if 'kuppel' in w: o['kuppel'] = kuppel_vierung(poly)
-            if 'turm' in w: o['turm'] = turm_pos(list(poly.exterior.coords)[:-1], w['turm'])
-            b['w'] = len(wz_out); wz_out.append(o)
-        geb.append(b)
+        roh_geb.append((e, t, poly, ang))
     elif 'highway' in t and t['highway'] in BREITE:
         hw = t['highway']
         if t.get('area') == 'yes' and len(pts) >= 4:
@@ -134,6 +122,85 @@ for e in E:
         typ = t.get('landuse') or t.get('leisure') or 'parking'
         if typ == 'residential': continue
         flaechen.append(dict(t=typ, p=flat(list(poly.exterior.coords)[:-1]), n=-1))
+
+# ---------- Dächer V2 (Fachprüfung Dächer Sambuca, 27.11.2026; nur OSM + Schätzung, kein Luftbild) ----------
+# Ortsteil je Gebäude [A, grob nach OSM-Straßen und Wahrzeichen]:
+#   saraceno: Schwerpunkt < 95 m von der Linie Chiesa Madre – Chiesa del Rosario (Quartiere Saraceno)
+#   corso:    Umriss < 10 m vom OSM-Weg „Corso Umberto I“
+#   alt:      Schwerpunkt < 230 m vom Corso oder < 300 m vom Municipio (Barockstadt, 17.–19. Jh.)
+#   neu:      alles andere (Ortsränder, Bauten nach 1968)
+# Anteile Hohlziegel/flach je Ortsteil [A]: saraceno 75/25, corso 60/40, alt 60/40, neu 30/70 (Neubau-Ziegel rot).
+# Material m: 0 Hohlziegel alt (verwittert), 1 Ziegel neu (rot), 2 Flachdach grau (Bauvorgabe 26.11.), 3 Wahrzeichen.
+# Form f: 0 Satteldach, 1 Pultdach (kleine Altbauten < 50 m², fällt zur Straße), 2 Walmdach (Neubau, fast quadratisch).
+# First parallel zur straßennächsten Gebäudekante (Traufe zur Straße) [A, übliche Bauweise]; a = Winkel dieser Kante,
+#   s = Seite der Straße im gedrehten System (+1/-1) bezogen auf die Mitte der Umrissbox.
+# Kollisionsumriss k: OSM-Umriss vereinfacht (0,5 m), damit kleine Vorsprünge den Roller nicht verhaken [A].
+from shapely.geometry import Point as _Pt
+from shapely.strtree import STRtree
+wzc = {}
+for e, t, poly, ang in roh_geb:
+    if e['id'] in WZ: wzc[WZ[e['id']]['n']] = poly.centroid
+SARA = LineString([(wzc['Chiesa Madre'].x, wzc['Chiesa Madre'].y), (wzc['Chiesa del Rosario'].x, wzc['Chiesa del Rosario'].y)])
+CORSO = unary_union([LineString(list(zip(s['p'][0::2], s['p'][1::2]))) for s in strassen if s['n'] >= 0 and namen[s['n']] == 'Corso Umberto I'])
+MUNI = wzc['Municipio']
+seg_lines = []
+for s in strassen:
+    q = list(zip(s['p'][0::2], s['p'][1::2]))
+    for k in range(len(q)-1): seg_lines.append(LineString([q[k], q[k+1]]))
+for f in flaechen:
+    if f['t'] == 'platz': seg_lines.append(Polygon(list(zip(f['p'][0::2], f['p'][1::2]))).exterior)
+baum = STRtree(seg_lines)
+def naechste_strasse(pt):
+    i = baum.nearest(pt); return seg_lines[i].distance(pt)
+zaehl = {}
+for e, t, poly, ang in roh_geb:
+    c = poly.centroid
+    if SARA.distance(c) < 95: zone = 'saraceno'
+    elif poly.distance(CORSO) < 10: zone = 'corso'
+    elif c.distance(CORSO) < 230 or c.distance(MUNI) < 300: zone = 'alt'
+    else: zone = 'neu'
+    ziegel = dict(saraceno=.75, corso=.60, alt=.60, neu=.30)[zone]
+    z = h(e['id'])
+    if e['id'] in WZ: mat = 3
+    elif poly.area < 12 or z >= ziegel: mat = 2
+    else: mat = 1 if zone == 'neu' else 0
+    pts = list(poly.exterior.coords)[:-1]
+    # straßennächste Kante (mind. 2,5 m lang)
+    best = None
+    for k in range(len(pts)):
+        a, b = pts[k], pts[(k+1) % len(pts)]
+        L = math.hypot(b[0]-a[0], b[1]-a[1])
+        if L < 2.5: continue
+        dd = naechste_strasse(_Pt((a[0]+b[0])/2, (a[1]+b[1])/2))
+        key = (round(dd, 0), -L)
+        if best is None or key < best[0]: best = (key, a, b)
+    if best:
+        _, a, b = best; ea = math.atan2(b[1]-a[1], b[0]-a[0])
+        while ea > math.pi/2: ea -= math.pi
+        while ea <= -math.pi/2: ea += math.pi
+        mx, my = (a[0]+b[0])/2, (a[1]+b[1])/2
+    else:
+        ea = ang; mx, my = c.x, c.y
+    x0b, y0b, x1b, y1b = poly.bounds; bcx, bcy = (x0b+x1b)/2, (y0b+y1b)/2
+    seite = 1 if (-(mx-bcx)*math.sin(ea) + (my-bcy)*math.cos(ea)) >= 0 else -1
+    form = 0
+    if mat == 0 and poly.area < 50: form = 1
+    if mat == 1:
+        rr = poly.minimum_rotated_rectangle.exterior.coords
+        l1 = math.hypot(rr[1][0]-rr[0][0], rr[1][1]-rr[0][1]); l2 = math.hypot(rr[2][0]-rr[1][0], rr[2][1]-rr[1][1])
+        if max(l1, l2) / max(.1, min(l1, l2)) < 1.6: form = 2
+    zaehl[(zone, mat)] = zaehl.get((zone, mat), 0) + 1
+    b = dict(p=flat(pts), m=mat, f=form, a=round(ea, 3), s=seite, z=zone[0], i=e['id'])
+    k = poly.simplify(0.5, preserve_topology=True)
+    if k.geom_type == 'Polygon' and len(k.exterior.coords) < len(poly.exterior.coords): b['k'] = flat(list(k.exterior.coords)[:-1])
+    if e['id'] in WZ:
+        w = WZ[e['id']]
+        o = dict(id=e['id'], n=w['n'], k=w['k'], c=[round(c.x, 1), round(c.y, 1)], osm=t.get('name', ''))
+        if 'kuppel' in w: o['kuppel'] = kuppel_vierung(poly)
+        if 'turm' in w: o['turm'] = turm_pos(list(poly.exterior.coords)[:-1], w['turm'])
+        b['w'] = len(wz_out); wz_out.append(o)
+    geb.append(b)
+print('Dächer je Ortsteil/Material:', sorted(zaehl.items()))
 # Straßengraph für KI-Autos (gemeinsame OSM-Knoten)
 pos = {}
 for e in E:
@@ -164,7 +231,7 @@ for f in flaechen:
 out = dict(meta=dict(quelle='OpenStreetMap, Overpass-Abruf, Stand ' + d['osm3s']['timestamp_osm_base'],
                      lizenz='ODbL 1.0 – © OpenStreetMap-Mitwirkende', lat0=LAT0, lon0=LON0, mlat=MLAT, mlon=MLON,
                      x0=round(X0, 2), y0=round(Y0, 2), breite=round(W, 1), hoehe=round(H, 1),
-                     dachmaterial='geschätzt: Pseudozufall je OSM-ID (80/10/10 %); OSM enthält keine Dachdaten'),
+                     dachmaterial='geschätzt je Ortsteil (Fachprüfung Dächer 27.11.2026): Hohlziegel/flach saraceno 75/25, corso 60/40, alt 60/40, neu 30/70; Pseudozufall je OSM-ID; OSM enthält keine Dachdaten'),
            start=startpunkt, namen=namen, gebaeude=geb, strassen=strassen, flaechen=flaechen, wahrzeichen=wz_out,
            graph=dict(knoten=knoten, kanten=kanten))
 # Zusätzlich als JS, damit index.html auch ohne Server (Doppelklick, file://) läuft

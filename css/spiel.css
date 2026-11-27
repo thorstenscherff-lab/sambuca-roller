@@ -11,16 +11,23 @@ html,body{width:100%;height:100%;overflow:hidden;background:#1f1c1e;color:#f6ecd
 #kmh{font-size:22px;font-weight:800}#tacho small{font-size:11px;margin-left:3px;opacity:.8}
 #mini{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;width:116px;height:116px;border-radius:50%;border:3px solid #f6ecd6;background:#3c372f;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 #fps{position:absolute;top:calc(132px + env(safe-area-inset-top));right:10px;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
-#touch{position:fixed;left:0;right:0;bottom:0;height:42%;display:none}
+#touch{position:fixed;left:0;right:0;bottom:0;height:46%;display:none}
 body.touch #touch{display:block}
-#stickzone{position:absolute;left:0;top:0;bottom:0;width:55%}
-#stickbasis{position:absolute;left:24px;bottom:calc(34px + env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:rgba(31,28,30,.35);border:2px solid rgba(246,236,214,.55)}
-#stickknopf{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(246,236,214,.85);box-shadow:0 2px 6px rgba(0,0,0,.4)}
-#pedale{position:absolute;right:14px;bottom:calc(30px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:flex-end}
-#pedale button{border:2px solid rgba(246,236,214,.8);color:#fff;font-weight:800;font-size:13px;letter-spacing:.5px;border-radius:18px;touch-action:none}
-#gas{width:86px;height:120px;background:rgba(62,140,80,.72)}
-#bremse{width:74px;height:84px;background:rgba(170,58,48,.72)}
-#pedale button.an{filter:brightness(1.35);transform:scale(.96)}
+/* V2 (R6): nur Stick, schwebend: Daumen irgendwo im Feld aufsetzen */
+#stickzone{position:absolute;left:0;right:0;top:0;bottom:0}
+#stickbasis{position:absolute;left:24px;bottom:calc(30px + env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;background:rgba(31,28,30,.30);border:2px solid rgba(246,236,214,.55);transition:opacity .15s}
+#stickbasis.an{background:rgba(31,28,30,.42)}
+#stickknopf{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(246,236,214,.88);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+#stickhinweis{position:absolute;left:170px;bottom:calc(76px + env(safe-area-inset-bottom));font-size:12px;color:#f6ecd6;text-shadow:0 1px 2px #000;opacity:.8;pointer-events:none;max-width:170px}
+body.gefahren #stickhinweis{display:none}
+/* V2 (R5): Querformat: Stick kleiner, Feld nur linke Hälfte, Höhe ca. 1/4 */
+@media (orientation:landscape) and (max-height:540px){
+  #touch{height:62%;right:auto;width:50%}
+  #stickbasis{width:92px;height:92px;left:calc(18px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom))}
+  #stickknopf{width:40px;height:40px;margin:-20px 0 0 -20px}
+  #stickhinweis{left:124px;bottom:44px}
+  #mini{width:92px;height:92px}
+}
 #lizenz{position:fixed;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom));text-align:center;font-size:10px;color:#f6ecd6;text-shadow:0 1px 2px #000;pointer-events:auto}
 #lizenz a{color:inherit}
 #laden{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1f1c1e;font-size:16px}
