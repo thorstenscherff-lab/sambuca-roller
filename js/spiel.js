@@ -486,9 +486,9 @@ function zeichneDachszene(g, d, s, ox, oy) {
     case 'tomaten': { for (let b = 0; b < 2; b++) { g.fillStyle = '#c9a06a'; g.fillRect((-1.6 + b * 1.7) * s, -.5 * s, 1.4 * s, 1.0 * s); g.strokeRect((-1.6 + b * 1.7) * s, -.5 * s, 1.4 * s, 1.0 * s);
         g.fillStyle = '#b5281e'; for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { g.beginPath(); g.arc((-1.48 + b * 1.7 + i * .22) * s, (-.38 + j * .25) * s, .08 * s, 0, 7); g.fill(); } }
       for (let k = 0; k < 5; k++) { g.fillStyle = '#a0522d'; g.beginPath(); g.arc((-1.5 + k * .7) * s, 1.0 * s, .22 * s, 0, 7); g.fill(); g.fillStyle = k % 2 ? '#4f7f3a' : '#6a9a45'; g.beginPath(); g.arc((-1.5 + k * .7) * s, 1.0 * s, .16 * s, 0, 7); g.fill(); } break; }
-    case 'katze': { g.fillStyle = '#eceae4'; g.beginPath(); g.arc(0, 0, .75 * s, 0, 7); g.fill(); g.stroke(); g.strokeStyle = 'rgba(0,0,0,.15)'; g.beginPath(); g.arc(0, 0, .5 * s, 0, 7); g.stroke();
+    case 'katze': { // V6.1 Korr. 16:16 [T]: keine Kreisplatte/Ring unter der Katze (sie sitzt direkt auf dem weißen Dach)
       g.fillStyle = '#e08a3a'; g.beginPath(); g.ellipse(.1 * s, -.05 * s, .28 * s, .2 * s, .4, 0, 7); g.fill(); g.beginPath(); g.arc(.32 * s, .1 * s, .12 * s, 0, 7); g.fill(); g.strokeStyle = '#e08a3a'; g.lineWidth = .06 * s; g.beginPath(); g.arc(-.05 * s, .1 * s, .25 * s, 1.5, 3.2); g.stroke();
-      g.fillStyle = '#96c4e2'; g.beginPath(); g.arc(1.3 * s, .8 * s, .45 * s, 0, 7); g.fill(); g.strokeStyle = '#2a2420'; g.lineWidth = .06 * s; g.stroke(); break; }
+      g.fillStyle = '#c9a45a'; g.beginPath(); g.arc(1.1 * s, .7 * s, .2 * s, 0, 7); g.fill(); g.strokeStyle = '#2a2420'; g.lineWidth = .05 * s; g.stroke(); break; }   // Futternapf klein, braun (nicht wie ein Wassertank)
   }
   g.restore();
 }
@@ -633,6 +633,11 @@ function inPassage(x, y) { for (const t of passagen) for (let k = 0; k < t.p.len
 function kollision(dt = 1 / 60) {
   let getroffen = false, wandNx = 0, wandNy = 0; hindNx = 0; hindNy = 0;
   R.x = Math.max(2, Math.min(W - 2, R.x)); R.y = Math.max(2, Math.min(H - 2, R.y));
+  // V6.1 Korr. 16:16 (Gassenwende Vicolo Vivani): Kehrtwende in einer engen Gasse. Mit dem längeren Kollisionskörper reicht der Wendekreis in einer
+  // etwa 3 m schmalen Gasse nicht mehr; ein Fahrer schiebt dann mit den Füßen und dreht den Roller auf der Stelle (Reichweite des Körpers 1,25 m < 1,5 m).
+  // Nur bei gewollter Kehrtwende (Stick > 1,2 rad vom Kurs), Schritttempo und Wandkontakt in den letzten 0,35 s; im Freien (ohne Kontakt) wirkt es nicht.
+  // Die Drehung geschieht VOR der Hauskollision dieses Schritts, damit der gedrehte Körper wie jede andere Lage aus dem Haus geschoben bzw. zurückgenommen wird.
+  if (R.wendet && R.stickDiff != null && Math.abs(R.stickDiff) > 1.2 && R.kontaktAlter < .35 && Math.hypot(R.vx, R.vy) < 1.8) R.kurs += Math.sign(R.stickDiff) * Math.min(Math.abs(R.stickDiff), 2.4 * dt);
   // V6.1 Korr. 13:49: kein Abschalten der Hauskollision mehr im Umkreis b/2+0,8 m um Durchgänge; die Röhre ist aus dem Kollisionsumriss ausgeschnitten
   for (let iter = 0; iter < 4; iter++) {
     // V6.1 Korr. 13:49: Hauskollision mit drei Kreisen entlang der Rollergrafik (Mitte 0,6 m wie bisher; Vorderteil +0,75 m/0,5 m bis zur Nase 1,25 m;
@@ -682,10 +687,6 @@ function kollision(dt = 1 / 60) {
     if (R.kontaktAlter < .3 && gasAn) { const A = R.klemmA; if (!A || Math.hypot(R.x - A[0], R.y - A[1]) > .3) { R.klemmA = [R.x, R.y]; R.klemmAt = 0; } else R.klemmAt += dt; } else { R.klemmA = null; R.klemmAt = 0; }
     if (R.kontaktAlter < .3 && gasAn && (Math.hypot(R.vx, R.vy) < .5 || R.klemmAt > .35)) R.klemm = Math.max((R.klemm || 0) + dt, R.klemmAt); else R.klemm = 0;
     if (R.klemm > .35) { const l = Math.hypot(R.klemmNx, R.klemmNy); if (l > 1e-6) { const d = wrap(Math.atan2(R.klemmNy, R.klemmNx) - R.kurs); if (Math.abs(d) > 1.2) R.kurs += Math.sign(d) * Math.min(Math.abs(d), 3.0 * dt); } } }
-  // V6.1 Korr. 16:16 (Gassenwende Vicolo Vivani): Kehrtwende in einer engen Gasse. Mit dem längeren Kollisionskörper reicht der Wendekreis in einer
-  // etwa 3 m schmalen Gasse nicht mehr; ein Fahrer schiebt dann mit den Füßen und dreht den Roller auf der Stelle (Reichweite des Körpers 1,25 m < 1,5 m).
-  // Nur bei gewollter Kehrtwende (Stick > 1,2 rad vom Kurs), Schritttempo und Wandkontakt in den letzten 0,35 s; im Freien (ohne Kontakt) wirkt es nicht.
-  if (R.wendet && R.stickDiff != null && Math.abs(R.stickDiff) > 1.2 && (getroffen || R.kontaktAlter < .35) && Math.hypot(R.vx, R.vy) < 1.8) R.kurs += Math.sign(R.stickDiff) * Math.min(Math.abs(R.stickDiff), 2.4 * dt);
   if (getroffen) R.kontaktZeit = performance.now();
   if (getroffen) { if (!R.inKontakt && performance.now() - (R.letzterStoss || 0) > 400) { R.letzterStoss = performance.now(); spiel.kollisionen++; wackeln = Math.min(.6, Math.hypot(R.vx, R.vy) / 14); } R.inKontakt = true; } else R.inKontakt = false;
 }
