@@ -10,6 +10,8 @@ Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz
 - **Viale Antonio Gramsci:** wie der Corso dichtere Parker und mehr Verkehr (die Straße entspricht in der Lage der SP 69, der Name SP 69 steht nicht in OSM und wird nicht ins Spiel geschrieben).
 - **Korridor vom Start zur Piazza Baldi Centellis:** über Via Accursio Miraglia, Strada Comunale Madrice, Piazza Duomo und Via Belvedere stehen keine Zufallsparker.
 - **Laufzeit:** Kachelbudget und Pixelverhältnis sind begrenzt, damit es auf dem Gerät weniger ruckelt.
+- **Korrektur 6.1 nach Selbsttest 13:49:** Dächer sind überall undurchdringlich (auch neben Durchgängen; Kollision folgt dem gezeichneten Umriss und der ganzen Rollerlänge). An Personen, Parkern und in Ecken bleibt der Roller nicht mehr kleben. Personen stehen nur noch in geschlossenen Reihen dicht an glatten Hauswänden oder frei auf Plätzen, nie im Parkstreifen (derzeit 7 statt 20). Parker lassen über ihre ganze Länge mindestens 3,0 m Restbreite.
+- **Testparameter (lokal):** `?pos=x,y[,kurs]` setzt den Roller auf Weltmeter, `?pos=lat,lon[,kurs]` auf WGS84 (Kurs in Grad, 0 = Osten, 90 = Süden). Mit `?pos` oder `?fps=1` steht unten rechts eine kleine Positionsanzeige (x, y, lat, lon, Kurs). Weitere Messschalter: `?seed=N`, `?verkehr=0`, `?parker=0`, `?ohne=veg,pers,szen`, `?rand=k`, `?ton=b`.
 
 Die Online-Adresse bleibt unverändert, solange diese Version nicht veröffentlicht ist.
 

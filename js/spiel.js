@@ -916,7 +916,7 @@ function schleife(t) {
   spiel.frames++; fpsZaehl++; fpsZeit += dt;
   { const roh = t - (fpsLetzt || t); fpsLetzt = t; if (roh > 0 && roh < 2000) { fpsFenster.push(roh); if (fpsFenster.length > 600) fpsFenster.shift(); } }
   if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) { const st = spiel.frameStats(); $('fps').innerHTML = spiel.fps + ' fps<br>p50 ' + st.p50 + ' ms<br>p95 ' + st.p95 + ' ms<br>&gt;50 ms: ' + st.ueber50 + ' von ' + st.n; } }
-  hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
+  hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); if (spiel.zeigPos) { const [la, lo] = w2ll(R.x, R.y); $('pos').textContent = 'x ' + R.x.toFixed(1) + '  y ' + R.y.toFixed(1) + '  ·  ' + la.toFixed(6) + ', ' + lo.toFixed(6) + '  ·  ' + Math.round(((R.kurs * 180 / Math.PI) % 360 + 360) % 360) + '°'; } const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
   if (!spiel.bereit) { spiel.bereit = true; spiel.ladeMs = Math.round(performance.now()); $('laden').classList.add('weg'); }
   requestAnimationFrame(schleife);
 }
@@ -977,6 +977,13 @@ async function start() {
     vorbereiten(); groesse();
     const qs = new URLSearchParams(location.search); spiel.ohneVerkehr = qs.get('verkehr') === '0';
     neustart(qs.has('seed') ? +qs.get('seed') : undefined); miniVorbereiten();
+    // V6.1 Korr. 13:49: lokaler Testparameter ?pos=x,y (Weltmeter) oder ?pos=lat,lon (WGS84), optional ,kurs (Grad, 0 = Osten, 90 = Süden).
+    // Zahlen < 90/180 nahe am Kartenursprung gelten als lat,lon. Liegt der Punkt in einem Haus, schiebt die echte Kollision den Roller heraus.
+    spiel.zeigPos = qs.has('pos') || spiel.zeigFps;
+    if (qs.has('pos')) { const t = qs.get('pos').split(',').map(Number); if (t.length >= 2 && t.every(Number.isFinite)) {
+      let [x, y] = t; const ll = Math.abs(t[0] - D.meta.lat0) < 1 && Math.abs(t[1] - D.meta.lon0) < 1; if (ll) [x, y] = ll2w(t[0], t[1]);
+      const k = t.length >= 3 ? t[2] * Math.PI / 180 : R.kurs; Object.assign(R, { x, y, kurs: k, vx: 0, vy: 0 }); kollision(1 / 60); R.vx = R.vy = 0; spiel.posQuelle = ll ? 'latlon' : 'meter'; } else spiel.fehler.push('pos: erwartet x,y oder lat,lon'); }
+    if (spiel.zeigPos) $('pos').style.display = 'block';
     kam.x = R.x; kam.y = R.y; kam.z = zoomBasis();
     window.addEventListener('resize', groesse);
     spiel.datenMs = Math.round(performance.now() - T0);
