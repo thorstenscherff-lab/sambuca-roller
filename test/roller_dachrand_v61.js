@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
   const [url, out] = process.argv.slice(2);
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 400, height: 300 } });
   await p.goto(url, { waitUntil: 'load' }); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit, null, { timeout: 60000 });
-  const r = await p.evaluate(() => {
+  const r = await p.evaluate((BOX) => {
     const S = window.__spiel, R = S.roller, D = S.daten(), G = D.gebaeude, pas = D.strassen.filter((s) => s.d);
     const seg = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0; return Math.hypot(ax + dx * t - x, ay + dy * t - y); };
     const pip = (x, y, q) => { let c = false; for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) { const xi = q[i], yi = q[i + 1], xj = q[j], yj = q[j + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
@@ -24,6 +24,7 @@ const { chromium } = require('playwright');
       for (let k = 0; k < q.length; k += 2) { const j = (k + 2) % q.length, ax = q[k], ay = q[k + 1], bx = q[j], by = q[j + 1], L = Math.hypot(bx - ax, by - ay); if (L < 1.5) continue;
         const tx = (bx - ax) / L, ty = (by - ay) / L, nx = ty * sg, ny = -tx * sg; // nach außen
         const mx = (ax + bx) / 2, my = (ay + by) / 2, sx = mx + nx * 1.6, sy = my + ny * 1.6;
+        if (BOX && (mx < BOX[0] || mx > BOX[2] || my < BOX[1] || my > BOX[3])) continue;
         if (!S.imKern(sx, sy) || S.inGebRoh(sx, sy) || roehre(mx, my)) continue; const e = S.probeEchtPos(sx, sy, 0); if (Math.hypot(e[0] - sx, e[1] - sy) > .01) continue;
         for (const wd of [0, 20, 40, 60, 75, 90]) for (const seite of [1, -1]) { if (wd === 90 && seite < 0) continue;
           const innen = Math.atan2(-ny, -nx), k0 = innen + seite * (90 - wd) * Math.PI / 180;
@@ -33,7 +34,7 @@ const { chromium } = require('playwright');
           posen++; summe += m; if (m > .25) { ueber++; if (bsp.length < 40) bsp.push({ id: g.i, kante: [+mx.toFixed(1), +my.toFixed(1)], winkel: wd, tiefe: +m.toFixed(2), punkt: mw }); } if (m > max) { max = m; maxBsp = { id: g.i, kante: [+mx.toFixed(1), +my.toFixed(1)], winkel: wd, punkt: mw }; } } } });
     Object.assign(R, sv);
     return { posen, ueber_025: ueber, anteil_ueber_025: +(ueber / posen).toFixed(4), max_tiefe: +max.toFixed(2), mittel_tiefe: +(summe / posen).toFixed(3), max_bsp: maxBsp, beispiele: bsp };
-  });
+  }, process.env.BOX ? process.env.BOX.split(',').map(Number) : null); // V6.1 Korr. 13:49 Punkt 4: BOX=x0,y0,x1,y1 (nur Kanten im Ausschnitt, z. B. Municipio)
   r.url = url; r.ok = r.ueber_025 === 0; require('fs').writeFileSync(out, JSON.stringify(r, null, 1));
   console.log(JSON.stringify({ ok: r.ok, posen: r.posen, ueber_025: r.ueber_025, anteil: r.anteil_ueber_025, max_tiefe: r.max_tiefe, mittel: r.mittel_tiefe, max_bsp: r.max_bsp }));
   await b.close(); process.exit(r.ok ? 0 : 1);
