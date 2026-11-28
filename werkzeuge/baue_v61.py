@@ -188,12 +188,21 @@ def wand_glatt(x, y, r=3.2, tol=0.3):
     return all(abs((q.x - ax) * ly - (q.y - ay) * lx) / ll <= tol for q in punkte)
 def nah_parkplatz(x, y, luft=PERS_LUFT):
     return any(rect_luecke(q['x'], q['y'], q['k'], x, y) - 0.7 < luft for q in SLOTS if abs(q['x'] - x) < 12 and abs(q['y'] - y) < 12)
-# Personen stehen nie auf der (nominellen) Fahrbahn: Abstand Mitte → Straßenmittellinie >= halbe OSM-Breite (Fahrstraßen und Gassen) [A]
+# Personen stehen nie auf der Fahrbahn (Fahrstraßen und Gassen).
+# V6.1 Korr. 17:55 (Alfred, Corso): vorher zählte nur der MITTELPUNKT (Abstand >= b/2). Die Figur ist aber 1,05 m breit (Radius, MENSCH_MASS 1,5)
+# und die Straße wird mit Randstrich b + 0,8 m gezeichnet: Personen mit Mitte 0,02 m außerhalb b/2 standen sichtbar halb auf dem Asphalt.
+# Jetzt: ganzer Fußabdruck außerhalb der gezeichneten Fahrbahn, Abstand Mitte → Mittellinie >= b/2 + 0,4 (Randstrich) + 1,05 (Figur) + 0,1 = b/2 + 1,55 [A]
+PERS_FB_LUFT = 1.55
 _FB = [(LineString(pts(s['p'])), s['b'] / 2) for s in D['strassen'] if s['c'] in FAHR]
 _FB_IDX = STRtree([l for l, _ in _FB])
-def auf_fahrbahn(x, y):
+def auf_fahrbahn(x, y, luft=PERS_FB_LUFT):
     P = Point(x, y)
-    return any(_FB[i][0].distance(P) < _FB[i][1] for i in _FB_IDX.query(P.buffer(12)))
+    return any(_FB[i][0].distance(P) < _FB[i][1] + luft for i in _FB_IDX.query(P.buffer(14)))
+# V6.1 Korr. 17:55: OSM hat im Auszug keine Gehwege (kein sidewalk=*, kein footway=sidewalk). Personen stehen daher NUR auf OSM-Fußgängerflächen:
+# Plätze (place/pedestrian-Flächen) oder an highway=pedestrian/footway (<= 2,0 m von der Mittellinie). Kein Gehweg wird erfunden [A].
+def auf_fussflaeche(x, y):
+    Pm = Point(x, y)
+    return any(pl.contains(Pm) for pl in PLAETZE) or FUSS.distance(Pm) < 2.0
 for q in ERG['poi']:
     x, y = p(q['lat'], q['lon'])
     if not im_kern(x, y): continue
@@ -223,7 +232,7 @@ for q, info in zip([q for q in ERG['poi'] if im_kern(*p(q['lat'], q['lon']))], p
             kandidaten.sort()
             for _, mx, my in kandidaten:
                 if gew_m >= n: break
-                if in_geb(mx, my, 1.25) or not im_kern(mx, my, 4) or auf_fahrbahn(mx, my): continue
+                if in_geb(mx, my, 1.25) or not im_kern(mx, my, 4) or auf_fahrbahn(mx, my) or not auf_fussflaeche(mx, my): continue  # Korr. 17:55: nur auf OSM-Fußgängerfläche
                 if strahl(mx, my, vx, vy, 3) > 1.7: continue  # Wand direkt dahinter (Lücke < 1,0 m)
                 if any(not (1.0 <= strahl(mx + tx * o_, my + ty * o_, vx, vy, 4) <= 2.0) for o_ in (-2.5, -1.25, 1.25, 2.5)): continue  # Wand glatt (keine Nische, Ecke, Einfahrt neben der Person)
                 if not wand_glatt(mx, my): continue  # keine Hausecke im Umkreis von 3,2 m außer der geraden Wand dahinter
