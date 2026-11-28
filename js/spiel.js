@@ -329,7 +329,7 @@ function kachel(tx, ty) {
   if (c) { kacheln.delete(k); kacheln.set(k, c); return c; }
   return null;
 }
-function kachelSofort(tx, ty) { const k = tx + ',' + ty; let c = kacheln.get(k); if (!c) { c = zeichneKachel(tx, ty); kacheln.set(k, c); while (kacheln.size > KACHEL_MAX) kacheln.delete(kacheln.keys().next().value); } return c; }
+function kachelSofort(tx, ty) { const k = tx + ',' + ty; let c = kacheln.get(k); if (!c) { const t0 = spiel.profil.an ? performance.now() : 0; c = zeichneKachel(tx, ty); if (spiel.profil.an) { spiel.profil.kachelMs += performance.now() - t0; spiel.profil.kachelN++; } kacheln.set(k, c); while (kacheln.size > KACHEL_MAX) kacheln.delete(kacheln.keys().next().value); } return c; }
 
 // ---------- Minikarte ----------
 let miniBild; const MINI_S = 0.35;
@@ -669,7 +669,7 @@ function zoomBasis() { return Math.min(vw, vh) / KAMERA_SICHT_M; }
 function zeichne(dt) {
   const v = Math.hypot(R.vx, R.vy);
   // V6: dynamischer Zoom Stand 1,55 / Vmax 0,82, weich (Smoothstep, Kamera 1,5/s) [A]
-  const zf = Math.min(1, v / VMAX_STRASSE), zSoll = zoomBasis() * (ZOOM.stand + (ZOOM.vmax - ZOOM.stand) * zf * zf * (3 - 2 * zf)); spiel.zoomFaktor = kam.z / zoomBasis();
+  const zf = Math.min(1, v / VMAX_STRASSE), zSoll = zoomBasis() * (spiel.zoomHalt != null ? spiel.zoomHalt : (ZOOM.stand + (ZOOM.vmax - ZOOM.stand) * zf * zf * (3 - 2 * zf))); spiel.zoomFaktor = kam.z / zoomBasis();
   kam.z += (zSoll - kam.z) * Math.min(1, dt * 1.5);
   const vorX = R.x + R.vx * 1.1, vorY = R.y + R.vy * 1.1 + (document.body.classList.contains('touch') ? 0.08 * vh / kam.z : 0);
   kam.x += (vorX - kam.x) * Math.min(1, dt * 4); kam.y += (vorY - kam.y) * Math.min(1, dt * 4);
@@ -685,9 +685,9 @@ function zeichne(dt) {
     const dx = (tx * km - ox) * z, dy = (ty * km - oy) * z, gr = km * z;
     if (c) ctx.drawImage(c, Math.floor(dx), Math.floor(dy), Math.ceil(gr) + 1, Math.ceil(gr) + 1); else { ctx.fillStyle = FARBE.feld; ctx.fillRect(dx, dy, gr + 1, gr + 1); }
   }
-  // V6: eine Nachbar-Kachel in Fahrtrichtung vorwärmen, wenn das Sichtfenster schon vollständig war
-  if (OPT && neuGezeichnet < 1) {
-    const sx = Math.sign(R.vx) || (Math.cos(R.kurs) >= 0 ? 1 : -1), sy = Math.sign(R.vy) || (Math.sin(R.kurs) >= 0 ? 1 : -1);
+  // V6: nur im Stand eine Nachbar-Kachel vorwärmen (nicht während der Fahrt, sonst entstehen unnötige Hänger)
+  if (OPT && neuGezeichnet < 1 && Math.hypot(R.vx, R.vy) < 0.3 && (spiel.frames % 10 === 0)) {
+    const sx = Math.cos(R.kurs) >= 0 ? 1 : -1, sy = Math.sin(R.kurs) >= 0 ? 1 : -1;
     const cands = [[tx1 + (sx > 0 ? 1 : 0) - (sx < 0 ? 1 : 0), Math.round((ty0 + ty1) / 2)], [Math.round((tx0 + tx1) / 2), ty1 + (sy > 0 ? 1 : 0) - (sy < 0 ? 1 : 0)]];
     for (const [tx, ty] of cands) { if (!kacheln.has(tx + ',' + ty)) { kachelSofort(tx, ty); break; } }
   }
@@ -814,7 +814,7 @@ function tonAktualisieren(dt) {
   k.pul.Q.setTargetAtTime(5 + r * 3, t, .08);
   k.bp.frequency.setTargetAtTime(1800 + r * 1400, t, .05);
   k.gn.gain.setTargetAtTime(.08 + r * .18, t, .05);
-  k.mg.gain.setTargetAtTime(ton.an ? .08 + r * .11 : 0, t, .05);
+  k.mg.gain.setTargetAtTime(ton.an ? .55 + r * .7 : 0, t, .05); // Nachverstärkung, Bandpass ist leise; Ziel Spitze < 1
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach((n) => window.addEventListener(n, tonStarten, { passive: true }));
 // Knopf „Motor aufheulen“ (links unten, getrennt vom Stick rechts). Tastatur: H halten.
@@ -829,10 +829,20 @@ function tonAktualisieren(dt) {
 
 // ---------- Schleife ----------
 let zuletzt = 0, akku = 0, fpsZeit = 0, fpsZaehl = 0, hudZeit = 0;
+const profil = spiel.profil = { an: false, rahmen: [], kachelMs: 0, kachelN: 0, physikMs: 0, autosMs: 0, zeichneMs: 0, tonMs: 0, n: 0 };
+spiel.profilStart = () => { profil.an = true; profil.rahmen = []; profil.kachelMs = 0; profil.kachelN = 0; profil.physikMs = 0; profil.autosMs = 0; profil.zeichneMs = 0; profil.tonMs = 0; profil.n = 0; };
+spiel.profilStand = () => ({ kachelMs: +profil.kachelMs.toFixed(1), kachelN: profil.kachelN, physikMs: +profil.physikMs.toFixed(1), autosMs: +profil.autosMs.toFixed(1), zeichneMs: +profil.zeichneMs.toFixed(1), tonMs: +profil.tonMs.toFixed(1), n: profil.n, rahmen: profil.rahmen.slice() });
+spiel.zoomHalt = null;
+spiel.setzeZoom = (f) => { spiel.zoomHalt = f; kam.z = zoomBasis() * f; };
+spiel.zoomFrei = () => { spiel.zoomHalt = null; };
+spiel.zoomInfo = () => ({ stand: ZOOM.stand, vmax: ZOOM.vmax, basis: zoomBasis(), z: kam.z, faktor: kam.z / zoomBasis(), vw, vh, dpr, opt: OPT, kachelSkala });
 function schleife(t) {
   const dt = Math.min(.1, (t - zuletzt) / 1000 || 0); zuletzt = t;
-  akku += dt; const SCHRITT = 1 / 60; let n = 0; while (akku >= SCHRITT && n < 6) { physik(SCHRITT); autosBewegen(SCHRITT); akku -= SCHRITT; n++; } if (n === 6) akku = 0;
-  zeichne(dt); tonAktualisieren(dt);
+  const tA = profil.an ? performance.now() : 0;
+  akku += dt; const SCHRITT = 1 / 60; let n = 0; while (akku >= SCHRITT && n < 6) { const tP = profil.an ? performance.now() : 0; physik(SCHRITT); if (profil.an) profil.physikMs += performance.now() - tP; const tV = profil.an ? performance.now() : 0; autosBewegen(SCHRITT); if (profil.an) profil.autosMs += performance.now() - tV; akku -= SCHRITT; n++; } if (n === 6) akku = 0;
+  const tZ = profil.an ? performance.now() : 0; zeichne(dt); if (profil.an) profil.zeichneMs += performance.now() - tZ;
+  const tT = profil.an ? performance.now() : 0; tonAktualisieren(dt); if (profil.an) profil.tonMs += performance.now() - tT;
+  if (profil.an) { const rahmen = performance.now() - tA; profil.rahmen.push(+rahmen.toFixed(2)); profil.n++; }
   spiel.frames++; fpsZaehl++; fpsZeit += dt; if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) $('fps').textContent = spiel.fps + ' fps'; }
   hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
   if (!spiel.bereit) { spiel.bereit = true; spiel.ladeMs = Math.round(performance.now()); $('laden').classList.add('weg'); }

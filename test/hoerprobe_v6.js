@@ -60,7 +60,7 @@ async function render(page, art) {
         pul.Q.setTargetAtTime(5 + r * 3, t, .08);
         bp.frequency.setTargetAtTime(1800 + r * 1400, t, .05);
         gn.gain.setTargetAtTime(.08 + r * .18, t, .05);
-        mg.gain.setTargetAtTime(.08 + r * .11, t, .05);
+        mg.gain.setTargetAtTime(.55 + r * .7, t, .05);
       }
       o1.start(); oHalb.start(); n.start();
     }
