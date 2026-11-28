@@ -857,6 +857,35 @@ spiel.bildschirmPos = () => { const z = kam.z; return [(R.x - kam.x) * z + vw / 
 spiel.daten = () => D;
 spiel.v5 = () => V5; spiel.neustart = (sd) => neustart(sd); spiel.imKern = (x, y) => imKern(x, y);
 spiel.autos = autos;
+// ---------- V6.1: Testschnittstelle Befahrbarkeit (nur lesen; ändert kein Spielverhalten) ----------
+// Dieselben Bedingungen wie kollision() und hindernisKollision(); probeEcht() ruft die echte kollision() auf und stellt den Zustand wieder her.
+function probeGeb(x, y) {
+  if (inPassage(x, y)) return 0;
+  for (const i of ausGitter(gitterGeb, x - 2, y - 2, x + 2, y + 2)) { const b = geb[i]; if (x < b.bb[0] - 2 || x > b.bb[2] + 2 || y < b.bb[1] - 2 || y > b.bb[3] + 2) continue;
+    const p = b.k; if (punktInPoly(x, y, p)) return b.i || 1;
+    for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; if (abstandSeg(x, y, p[k], p[k + 1], p[j], p[j + 1])[0] < ROLLER_R) return b.i || 1; } }
+  return 0;
+}
+function probeParker(x, y) {
+  for (const i of ausGitter(gitterPark, x - 3, y - 3, x + 3, y + 3)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, x, y, 1.95, .85); if (innen || Math.hypot(x - qx, y - qy) < ROLLER_R) return o.fest ? 'fest' : o.gasse ? 'gasse' : 'zufall'; }
+  return '';
+}
+function probeStatik(x, y) {
+  const r = { rand: kern.length && !punktInPoly(x, y, kern) ? 1 : 0, geb: probeGeb(x, y), mensch: 0, baum: '', szene: 0, deko: 0 };
+  for (const m of menschen) if (Math.hypot(x - m.x, y - m.y) < ROLLER_R + .7) { r.mensch = 1; break; }
+  for (const i of ausGitter(gitterBaum, x - 8, y - 8, x + 8, y + 8)) { const b = baeume[i]; if (Math.hypot(x - b[0], y - b[1]) < b[2]) { r.baum = b[3]; break; } }
+  for (const d of V5.dachszenen) if (Math.hypot(x - d.c[0], y - d.c[1]) < 2.2 * d.g / 3 * 1.35) { r.szene = 1; break; }
+  for (const w of wz) { if (w.kuppel && Math.hypot(x - w.kuppel[0], y - w.kuppel[1]) < w.kuppel[2]) r.deko = 1; if (w.turm && Math.max(Math.abs(x - w.turm[0]), Math.abs(y - w.turm[1])) < w.turm[2] / 2) r.deko = 1; }
+  return r;
+}
+function probeEcht(x, y) {
+  const sv = { x: R.x, y: R.y, vx: R.vx, vy: R.vy, kurs: R.kurs, inKontakt: R.inKontakt, kz: R.kontaktZeit, ls: R.letzterStoss, kol: spiel.kollisionen, w: wackeln, wendet: R.wendet };
+  R.x = x; R.y = y; R.vx = R.vy = 0; R.wendet = true; kollision(1 / 60); const d = Math.hypot(R.x - x, R.y - y);
+  R.x = sv.x; R.y = sv.y; R.vx = sv.vx; R.vy = sv.vy; R.kurs = sv.kurs; R.inKontakt = sv.inKontakt; R.kontaktZeit = sv.kz; R.letzterStoss = sv.ls; spiel.kollisionen = sv.kol; wackeln = sv.w; R.wendet = sv.wendet;
+  return d;
+}
+spiel.probeStatik = probeStatik; spiel.probeParker = probeParker; spiel.probeEcht = probeEcht; spiel.baumAnzahl = () => baeume.length;
+
 spiel.kamera = kam;
 spiel.inGebaeude = (x, y) => { for (const i of ausGitter(gitterGeb, x, y, x, y)) if (punktInPoly(x, y, geb[i].p) && !inPassage(x, y)) return geb[i].i; return 0; };
 async function start() {
