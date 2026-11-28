@@ -677,7 +677,10 @@ function kollision(dt = 1 / 60) {
   // bis er nicht mehr in das Hindernis zeigt. Ohne Festhängen wirkt das nicht (Fahrgefühl sonst unverändert).
   { const gasAn = eingabe.tasten.has('up') || (eingabe.stickAn && Math.hypot(eingabe.stickX, eingabe.stickY) > .3);
     R.kontaktAlter = getroffen ? 0 : (R.kontaktAlter ?? 9) + dt; if (getroffen) { const l0 = Math.hypot(wandNx, wandNy) || 1; R.klemmNx = (R.klemmNx || 0) * .9 + wandNx / l0; R.klemmNy = (R.klemmNy || 0) * .9 + wandNy / l0; } else if (R.kontaktAlter > .3) { R.klemmNx = R.klemmNy = 0; } // Normalen über die letzten Stöße mitteln (in einer Ecke wechseln Wand und Auto ab)
-    if (R.kontaktAlter < .3 && gasAn && Math.hypot(R.vx, R.vy) < .5) R.klemm = (R.klemm || 0) + dt; else R.klemm = 0;
+    // V6.1 Korr. 13:49 (Rest Parker Seed 163): Festhängen auch an der TATSÄCHLICHEN Lage messen – in einer Ecke pendelt der Roller nach den
+    // Stößen mit über 0,5 m/s hin und her, kommt aber nicht vom Fleck. Anker: bleibt er mit Gas und Kontakt 0,35 s innerhalb 0,3 m, hängt er fest.
+    if (R.kontaktAlter < .3 && gasAn) { const A = R.klemmA; if (!A || Math.hypot(R.x - A[0], R.y - A[1]) > .3) { R.klemmA = [R.x, R.y]; R.klemmAt = 0; } else R.klemmAt += dt; } else { R.klemmA = null; R.klemmAt = 0; }
+    if (R.kontaktAlter < .3 && gasAn && (Math.hypot(R.vx, R.vy) < .5 || R.klemmAt > .35)) R.klemm = Math.max((R.klemm || 0) + dt, R.klemmAt); else R.klemm = 0;
     if (R.klemm > .35) { const l = Math.hypot(R.klemmNx, R.klemmNy); if (l > 1e-6) { const d = wrap(Math.atan2(R.klemmNy, R.klemmNx) - R.kurs); if (Math.abs(d) > 1.2) R.kurs += Math.sign(d) * Math.min(Math.abs(d), 3.0 * dt); } } }
   if (getroffen) R.kontaktZeit = performance.now();
   if (getroffen) { if (!R.inKontakt && performance.now() - (R.letzterStoss || 0) > 400) { R.letzterStoss = performance.now(); spiel.kollisionen++; wackeln = Math.min(.6, Math.hypot(R.vx, R.vy) / 14); } R.inKontakt = true; } else R.inKontakt = false;
