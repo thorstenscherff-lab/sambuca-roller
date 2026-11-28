@@ -45,7 +45,7 @@ if True:
 # V6.1 (Korrektur Madrice): Straßen, deren Anfang und Ende im Feld liegen, deren Mitte aber den Feldrand kreuzt, wurden vom Rand zerschnitten
 # (Strada Comunale Madrice, Via Magna Grecia, Via Macello, Via Stazione, Viale Enrico Berlinguer). Sie werden mit einem Puffer ganz ins Feld genommen.
 import sys, math
-VARIANTE = (sys.argv[1] if len(sys.argv) > 1 else 'K').upper()   # K = Kern bleibt (Standard), S = Korridor-Schlauch entlang abgeschnittener Straßen
+VARIANTE = (sys.argv[1] if len(sys.argv) > 1 else 'S').upper()   # S = Korridor-Schlauch (Spiel-Standard nach [T t978u]), K = Kern bleibt (nur ?rand=k)
 assert VARIANTE in ('K', 'S')
 SPERR_PUFFER = 12.0   # = Randabstand, den das Spielfeld sonst um die äußersten Häuser hat (30 m - 18 m)
 gekappt = []

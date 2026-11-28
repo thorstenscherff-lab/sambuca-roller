@@ -933,7 +933,7 @@ spiel.kamera = kam;
 spiel.inGebaeude = (x, y) => { for (const i of ausGitter(gitterGeb, x, y, x, y)) if (punktInPoly(x, y, geb[i].p) && !inPassage(x, y)) return geb[i].i; return 0; };
 async function start() {
   try {
-    spiel.zeigFps = /[?&](fps|debug)/.test(location.search); spiel.randVariante = (window.SAMBUCA_V61 || {}).rand_variante || '-'; if (spiel.randVariante === 'S') $('titel').textContent += ' · Rand S';
+    spiel.zeigFps = /[?&](fps|debug)/.test(location.search); spiel.randVariante = (window.SAMBUCA_V61 || {}).rand_variante || '-'; if (spiel.randVariante === 'K') $('titel').textContent += ' · Rand K';
     D = window.SAMBUCA_DATEN; if (!D) { const r = await fetch('daten/sambuca.json'); D = await r.json(); }
     vorbereiten(); groesse();
     const qs = new URLSearchParams(location.search); spiel.ohneVerkehr = qs.get('verkehr') === '0';
