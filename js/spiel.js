@@ -3,7 +3,7 @@
 'use strict';
 (function () {
 const T0 = performance.now();
-const VERSION = 'v5.0-test';
+const VERSION = 'v6.0-test';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -64,8 +64,13 @@ function vorbereiten() {
   passagen = str.filter((s) => s.d);
   // Straßen im Ort: Mittelpunkt eines Abschnitts < 12 m von einem Gebäude -> Gassenboden bis zu den Fassaden (V2, R3)
   for (const s of str) { s.imOrt = false; for (let k = 0; k < s.p.length - 2 && !s.imOrt; k += 2) { const mx = (s.p[k] + s.p[k + 2]) / 2, my = (s.p[k + 1] + s.p[k + 3]) / 2; for (const i of ausGitter(gitterGeb, mx - 12, my - 12, mx + 12, my + 12)) { const b = geb[i].bb; if (mx > b[0] - 12 && mx < b[2] + 12 && my > b[1] - 12 && my < b[3] + 12) { s.imOrt = true; break; } } } }
-  V5 = window.SAMBUCA_V5 || { kern: [], slots: [], poi_autos: [], menschen: [], verkehr: [], baeume_osm: [], baeume_gen: [], dachszenen: [] };
+  V5 = window.SAMBUCA_V6 || window.SAMBUCA_V5 || { kern: [], slots: [], poi_autos: [], menschen: [], verkehr: [], baeume_osm: [], baeume_gen: [], dachszenen: [], orte: [] };
   kern = V5.kern; kernBB = bboxVon(kern);
+  // V6-Orte (Polizia, Werkstatt Via Catena) an die bestehende Ortsliste hängen; Schild ist Gattungsname [T] t950u/t951u
+  if (V5.orte && V5.orte.length) {
+    const alt = D.orte || [];
+    D.orte = alt.concat(V5.orte.filter((o) => !alt.some((a) => Math.hypot(a.c[0] - o.c[0], a.c[1] - o.c[1]) < 4)));
+  }
   baeumeSaeen();
 }
 // Dachrahmen: Umriss gedreht auf die Traufrichtung a (x entlang First, y quer), Bereich in Metern
@@ -94,7 +99,8 @@ function frei(x, y, abG, abS) {
 
 // ---------- Kachel-Renderer (Karte wird einmal je Kachel gezeichnet) ----------
 const KACHEL_PX = 512; let kachelSkala = 5; const kacheln = new Map(); let kachelWarteschlange = [];
-const KACHEL_MAX = 40;
+const OPT = !/[?&]opt=0(?:&|$)/.test(location.search); // V6: Leistungsoptionen, abschaltbar für Vorher-Messung
+const KACHEL_MAX = OPT ? 72 : 40;
 function kachelM() { return KACHEL_PX / kachelSkala; }
 function pfad(c, p, s, ox, oy) { c.moveTo((p[0] - ox) * s, (p[1] - oy) * s); for (let i = 2; i < p.length; i += 2) c.lineTo((p[i] - ox) * s, (p[i + 1] - oy) * s); }
 function zeichneKachel(tx, ty) {
@@ -337,14 +343,22 @@ function miniVorbereiten() {
   if (kern.length) { g.beginPath(); g.rect(0, 0, miniBild.width, miniBild.height); pfad(g, kern, MINI_S, 0, 0); g.closePath(); g.fillStyle = 'rgba(30,22,12,.45)'; g.fill('evenodd'); g.beginPath(); pfad(g, kern, MINI_S, 0, 0); g.closePath(); g.strokeStyle = '#f2e6c4'; g.lineWidth = 1.2; g.stroke(); }
 }
 function zeichneOrt(o, X, Y) {
-  // Stecknadel mit Schraubenschlüssel, Schild „Werkstatt“ (Gattungsname, kein Betrieb) [A]
+  // Stecknadel: Werkstatt mit Schlüssel, Polizia mit neutralem Schild (kein Wappen, kein Dienstsiegel) [A]
+  const typ = o.typ || o.t, pol = typ === 'polizei';
+  const nadel = pol ? '#4a6d8c' : '#e8792f', schildTxt = o.schild || (pol ? 'Polizia Municipale' : 'Werkstatt'), txtF = pol ? '#d7e6f4' : '#ffd7a8';
   ctx.save(); ctx.translate(X, Y);
   ctx.fillStyle = 'rgba(20,14,10,.4)'; ctx.beginPath(); ctx.ellipse(2, 2, 7, 3, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = '#e8792f'; ctx.strokeStyle = '#1a1618'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-4, -8, -14, -14, -14, -26); ctx.arc(0, -26, 14, Math.PI, 0); ctx.bezierCurveTo(14, -14, 4, -8, 0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = '#fff6e0'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-5, -20); ctx.lineTo(5, -32); ctx.stroke();
-  ctx.beginPath(); ctx.arc(6, -33, 3.5, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(-6, -19, 3.5, 0, 7); ctx.stroke();
-  const t = 'Werkstatt'; ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center'; const b = ctx.measureText(t).width + 12;
-  ctx.fillStyle = 'rgba(31,28,30,.82)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-b / 2, -60, b, 18, 9) : ctx.rect(-b / 2, -60, b, 18); ctx.fill(); ctx.fillStyle = '#ffd7a8'; ctx.fillText(t, 0, -47);
+  ctx.fillStyle = nadel; ctx.strokeStyle = '#1a1618'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-4, -8, -14, -14, -14, -26); ctx.arc(0, -26, 14, Math.PI, 0); ctx.bezierCurveTo(14, -14, 4, -8, 0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#fff6e0'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  if (pol) {
+    // einfaches Rechteck-Abzeichen, keine Wappenform, keine Sterne, keine Schrift im Abzeichen
+    ctx.lineWidth = 2; ctx.strokeRect(-6, -33, 12, 10); ctx.beginPath(); ctx.moveTo(-6, -28); ctx.lineTo(6, -28); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(-5, -20); ctx.lineTo(5, -32); ctx.stroke();
+    ctx.beginPath(); ctx.arc(6, -33, 3.5, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(-6, -19, 3.5, 0, 7); ctx.stroke();
+  }
+  ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center'; const b = ctx.measureText(schildTxt).width + 12;
+  ctx.fillStyle = 'rgba(31,28,30,.82)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-b / 2, -60, b, 18, 9) : ctx.rect(-b / 2, -60, b, 18); ctx.fill(); ctx.fillStyle = txtF; ctx.fillText(schildTxt, 0, -47);
   ctx.restore();
 }
 function zeichneMini() {
@@ -352,7 +366,7 @@ function zeichneMini() {
   const g = m.getContext('2d'); const z = 1.0 * dpr; // 1 css-px Mini = 1/0.35 m -> Sicht ~330 m
   g.fillStyle = '#3c372f'; g.fillRect(0, 0, px, px);
   g.save(); g.translate(px / 2, px / 2); g.scale(z, z); g.translate(-R.x * MINI_S, -R.y * MINI_S); g.drawImage(miniBild, 0, 0); g.restore();
-  for (const o of (D.orte || [])) { const X = px / 2 + (o.c[0] - R.x) * MINI_S * z, Y = px / 2 + (o.c[1] - R.y) * MINI_S * z; if (X > 0 && Y > 0 && X < px && Y < px) { g.fillStyle = '#e8792f'; g.strokeStyle = '#1a1618'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(X, Y, 4 * dpr, 0, 7); g.fill(); g.stroke(); } }
+  for (const o of (D.orte || [])) { const X = px / 2 + (o.c[0] - R.x) * MINI_S * z, Y = px / 2 + (o.c[1] - R.y) * MINI_S * z; if (X > 0 && Y > 0 && X < px && Y < px) { g.fillStyle = (o.typ || o.t) === 'polizei' ? '#4a6d8c' : '#e8792f'; g.strokeStyle = '#1a1618'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(X, Y, 4 * dpr, 0, 7); g.fill(); g.stroke(); } }
   g.save(); g.translate(px / 2, px / 2); g.rotate(R.kurs); g.fillStyle = '#7fe0c0'; g.strokeStyle = '#1f1c1e'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.moveTo(7 * dpr, 0); g.lineTo(-5 * dpr, -5 * dpr); g.lineTo(-3 * dpr, 0); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 
@@ -395,10 +409,17 @@ function zeichneBaum(g, [x, y, r, t], s, ox, oy) {
   if (t === 'zitrus') { g.fillStyle = '#f0a020'; for (let k = 0; k < 5; k++) { const a = k * 1.3 + r * 3; g.beginPath(); g.arc(X + Math.cos(a) * rr * .55, Y + Math.sin(a) * rr * .55, .15 * s, 0, 7); g.fill(); } }
 }
 // Dachszenen in Draufsicht, fiktive generische Figuren, keine Schrift/Logos [A]
-function figur(g, x, y, a, s, kleid, haar = '#3a2a20', haut = '#d9a47c') { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = 'rgba(20,14,10,.3)'; g.beginPath(); g.ellipse(.08 * s, .1 * s, .28 * s, .2 * s, 0, 0, 7); g.fill();
-  g.fillStyle = kleid; g.beginPath(); g.ellipse(0, 0, .24 * s, .32 * s, 0, 0, 7); g.fill(); g.fillStyle = haut; g.beginPath(); g.arc(0, 0, .13 * s, 0, 7); g.fill(); g.fillStyle = haar; g.beginPath(); g.arc(-.03 * s, 0, .11 * s, Math.PI * .5, Math.PI * 1.5); g.fill(); g.restore(); }
+function figur(g, x, y, a, s, kleid, haar = '#3a2a20', haut = '#d9a47c') { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = 'rgba(20,14,10,.35)'; g.beginPath(); g.ellipse(.08 * s, .1 * s, .30 * s, .22 * s, 0, 0, 7); g.fill();
+  g.fillStyle = kleid; g.beginPath(); g.ellipse(0, 0, .24 * s, .32 * s, 0, 0, 7); g.fill();
+  g.strokeStyle = '#1a1410'; g.lineWidth = Math.max(.06, .08 * s); g.stroke();
+  g.fillStyle = haut; g.beginPath(); g.arc(0, 0, .13 * s, 0, 7); g.fill(); g.strokeStyle = '#1a1410'; g.lineWidth = Math.max(.04, .05 * s); g.stroke();
+  g.fillStyle = haar; g.beginPath(); g.arc(-.03 * s, 0, .11 * s, Math.PI * .5, Math.PI * 1.5); g.fill(); g.restore(); }
 function zeichneDachszene(g, d, s, ox, oy) {
-  const X = (d.c[0] - ox) * s, Y = (d.c[1] - oy) * s, m = d.g / 3; g.save(); g.translate(X, Y); g.rotate(d.r); g.scale(m, m); g.lineWidth = .06 * s; g.strokeStyle = '#2a2420';
+  // V6: Szene etwas größer und mit Kontrastplatte, damit sie bei Fahrzoom erkennbar bleibt; Dachzeichnung unverändert [A]
+  const X = (d.c[0] - ox) * s, Y = (d.c[1] - oy) * s, m = d.g / 3 * 1.35; g.save(); g.translate(X, Y); g.rotate(d.r);
+  g.fillStyle = 'rgba(248,244,232,.55)'; g.strokeStyle = '#2a2420'; g.lineWidth = Math.max(2, .08 * s);
+  g.beginPath(); g.ellipse(0, 0, 2.2 * m * s, 2.0 * m * s, 0, 0, 7); g.fill(); g.stroke();
+  g.scale(m, m); g.lineWidth = .08 * s; g.strokeStyle = '#2a2420';
   const h1 = (k) => hash(Math.round(d.c[0] * 10) * 31 + Math.round(d.c[1] * 10) * 17 + k);
   const KL = ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#9b59b6', '#ecf0f1', '#1abc9c'];
   switch (d.s) {
@@ -459,14 +480,15 @@ function hindernisKollision() {
   for (const i of ausGitter(gitterPark, R.x - 3, R.y - 3, R.x + 3, R.y + 3)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny);
     if (d < ROLLER_R || innen) { if (innen || d < 1e-6) { const c = Math.cos(o.k + Math.PI / 2), s = Math.sin(o.k + Math.PI / 2); const sg = ((R.x - o.x) * c + (R.y - o.y) * s) >= 0 ? 1 : -1; nx = c * sg; ny = s * sg; d = 0; } else { nx /= d; ny /= d; }
       const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
-  for (const m of menschen) { const dx = R.x - m.x, dy = R.y - m.y, d = Math.hypot(dx, dy); if (d < ROLLER_R + .3 && d > 1e-6) { const nx = dx / d, ny = dy / d; R.x = m.x + nx * (ROLLER_R + .3); R.y = m.y + ny * (ROLLER_R + .3); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
+  for (const m of menschen) { const dx = R.x - m.x, dy = R.y - m.y, d = Math.hypot(dx, dy); if (d < ROLLER_R + .7 && d > 1e-6) { const nx = dx / d, ny = dy / d; R.x = m.x + nx * (ROLLER_R + .7); R.y = m.y + ny * (ROLLER_R + .7); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
   // Spielfeldrand: wie eine Wand (Anstoß, Gleiten)
   if (kern.length && !punktInPoly(R.x, R.y, kern)) { let best = 1e9, bx = 0, by = 0; for (let i = 0, j = kern.length - 2; i < kern.length; j = i, i += 2) { const [d, qx, qy] = abstandSeg(R.x, R.y, kern[j], kern[j + 1], kern[i], kern[i + 1]); if (d < best) { best = d; bx = qx; by = qy; } }
     const nx = (bx - R.x) / (best || 1), ny = (by - R.y) / (best || 1); R.x = bx + nx * .05; R.y = by + ny * .05; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; spiel.randKontakte = (spiel.randKontakte || 0) + 1; }
   return getroffen;
 }
 function zeichneParker(o) { zeichneAuto({ x: o.x, y: o.y, kurs: o.k, farbe: o.farbe, typ: 'auto', geparkt: true }); }
-function zeichneMensch(m) { figur(ctx, m.x, m.y, m.k, 1, ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#ecf0f1'][m.f % 6], ['#3a2a20', '#1c1c1c', '#c9c9c9', '#8a4b2a', '#d8b25a', '#3a2a20'][m.f % 6]); }
+const MENSCH_S = 4.8; // V6 [A]: bei Stand-Zoom ~19 CSS-px Körper (V5: ~7), dunkle Kontur; Kollision 0,7 m statt 0,3 m
+function zeichneMensch(m) { figur(ctx, m.x, m.y, m.k, MENSCH_S, ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#ecf0f1'][m.f % 6], ['#3a2a20', '#1c1c1c', '#c9c9c9', '#8a4b2a', '#d8b25a', '#3a2a20'][m.f % 6]); }
 
 // ---------- Roller ----------
 const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0, aufStrasse: true, strasse: '' };
@@ -587,7 +609,7 @@ const AUTOFARBEN = ['#c8463c', '#3a6fb5', '#e0c24a', '#e8e4da', '#3e8a5a', '#6b6
 // V5 (t941u + Auswahlkarte 01:00 „auch fahrende Autos und Roller“): Fahrzeuge nur auf Kanten im Kern mit freier Breite >= 4,8 m
 // (keine Gassen; werkzeuge/baue_v5.py), auf dem Corso dichter [A]. Spur rechts, Abstand halten, Stopp vor Spieler/Vorderfahrzeug/Hindernis,
 // Wenden in Sackgassen und am Spielfeldrand (Kanten außerhalb fehlen im Netz), Wenden nach 8 s Blockade (nicht wegen des Spielers).
-const VERKEHR = { corso: 7, sonst: 14, rollerAnteil: .35 };  // Anzahl Fahrzeuge [A]
+const VERKEHR = { corso: 10, sonst: 14, rollerAnteil: .35 };  // V6: +3 auf belebt, weil Corso und Viale Gramsci sich den Topf teilen [A]
 function autosStart() {
   const G = D.graph; nachbarn = G.knoten.map(() => []); autos.length = 0;
   const ok = (i) => (V5.verkehr.length ? V5.verkehr[i] : (G.kanten[i].w >= 5 ? 1 : 0));
@@ -635,17 +657,18 @@ function autosBewegen(dt) {
 // ---------- Zeichnen ----------
 let kam = { x: 0, y: 0, z: 3 }, wackeln = 0;
 function groesse() {
-  dpr = Math.min(window.devicePixelRatio || 1, 2.5); vw = window.innerWidth; vh = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, OPT ? 2 : 2.5); vw = window.innerWidth; vh = window.innerHeight;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
   const basis = Math.min(vw, vh) / KAMERA_SICHT_M;
-  const neu = Math.min(12, Math.max(4, Math.round(basis * dpr * 1.1))); // V5: Kacheln etwas feiner wegen Nah-Zoom
+  const neu = Math.min(12, Math.max(4, Math.round(basis * dpr * (OPT ? 1.0 : 1.1)))); // V6: ohne 1,1-Aufschlag, dpr höchstens 2
   if (neu !== kachelSkala) { kachelSkala = neu; kacheln.clear(); }
 }
-const ZOOM = { stand: 1.35, vmax: 0.66 };  // V5b: Roller kleiner (t946u) -> im Stand näher [A]
+const ZOOM = { stand: 1.55, vmax: 0.82 };  // V6 [A]: näher als V5 (1,35/0,66), weniger Weitwinkel bei Tempo. Begründung in test/zoom_begruendung.md
+// Portrait 390×844: zoomBasis 8,125 px/m → Stand z≈12,6 (Sicht 31×67 m), Vmax z≈6,66 (Sicht 59×127 m, Blick voraus ~63 m).
 function zoomBasis() { return Math.min(vw, vh) / KAMERA_SICHT_M; }
 function zeichne(dt) {
   const v = Math.hypot(R.vx, R.vy);
-  // V5 (t940u): dynamischer Zoom, im Stand näher (×1,20), bei Höchsttempo weiter weg (×0,64), weich (Smoothstep, Kamera 1,5/s) [A]
+  // V6: dynamischer Zoom Stand 1,55 / Vmax 0,82, weich (Smoothstep, Kamera 1,5/s) [A]
   const zf = Math.min(1, v / VMAX_STRASSE), zSoll = zoomBasis() * (ZOOM.stand + (ZOOM.vmax - ZOOM.stand) * zf * zf * (3 - 2 * zf)); spiel.zoomFaktor = kam.z / zoomBasis();
   kam.z += (zSoll - kam.z) * Math.min(1, dt * 1.5);
   const vorX = R.x + R.vx * 1.1, vorY = R.y + R.vy * 1.1 + (document.body.classList.contains('touch') ? 0.08 * vh / kam.z : 0);
@@ -658,9 +681,15 @@ function zeichne(dt) {
   let neuGezeichnet = 0; ctx.imageSmoothingEnabled = true;
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
     let c = kachel(tx, ty);
-    if (!c && neuGezeichnet < 3) { c = kachelSofort(tx, ty); neuGezeichnet++; }
+    if (!c && neuGezeichnet < (OPT ? 1 : 3)) { c = kachelSofort(tx, ty); neuGezeichnet++; }
     const dx = (tx * km - ox) * z, dy = (ty * km - oy) * z, gr = km * z;
     if (c) ctx.drawImage(c, Math.floor(dx), Math.floor(dy), Math.ceil(gr) + 1, Math.ceil(gr) + 1); else { ctx.fillStyle = FARBE.feld; ctx.fillRect(dx, dy, gr + 1, gr + 1); }
+  }
+  // V6: eine Nachbar-Kachel in Fahrtrichtung vorwärmen, wenn das Sichtfenster schon vollständig war
+  if (OPT && neuGezeichnet < 1) {
+    const sx = Math.sign(R.vx) || (Math.cos(R.kurs) >= 0 ? 1 : -1), sy = Math.sign(R.vy) || (Math.sin(R.kurs) >= 0 ? 1 : -1);
+    const cands = [[tx1 + (sx > 0 ? 1 : 0) - (sx < 0 ? 1 : 0), Math.round((ty0 + ty1) / 2)], [Math.round((tx0 + tx1) / 2), ty1 + (sy > 0 ? 1 : 0) - (sy < 0 ? 1 : 0)]];
+    for (const [tx, ty] of cands) { if (!kacheln.has(tx + ',' + ty)) { kachelSofort(tx, ty); break; } }
   }
   // Wahrzeichen-Namen (Bildschirmschrift)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center';
@@ -672,7 +701,7 @@ function zeichne(dt) {
   // Fahrzeuge über den Namensschildern, damit der Roller nie verdeckt wird
   ctx.setTransform(z, 0, 0, z, -ox * z, -oy * z);
   for (const i of ausGitter(gitterPark, ox - 3, oy - 3, ox + cv.width / z + 3, oy + cv.height / z + 3)) zeichneParker(parker[i]);
-  for (const m of menschen) if (m.x > ox - 1 && m.x < ox + cv.width / z + 1 && m.y > oy - 1 && m.y < oy + cv.height / z + 1) zeichneMensch(m);
+  for (const m of menschen) if (m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMensch(m);
   for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) zeichneAuto(a);
   zeichneRoller();
 }
@@ -739,33 +768,53 @@ $('neustart').addEventListener('click', () => neustart());
 ['gesturestart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
 
-// ---------- V4: Rollergeräusch, selbst synthetisiert mit WebAudio (keine Tondatei, keine fremde Quelle) ----------
-// Einzylinder-Viertakter grob nachgebildet: Sägezahn + Rechteck auf der Zündfrequenz, Tiefpass, etwas gefiltertes Rauschen (Auspuff).
-// Drehzahl folgt Tempo und Gasstellung, Leerlauf ca. 1.500/min. Der Ton startet erst nach der ersten Berührung bzw. Taste (Autoplay-Regel). [A]
+// ---------- V6: 50-ccm-Zweitakt-Roller, selbst synthetisiert (keine Tondatei, keine fremde Aufnahme) ----------
+// Quellen der Zahlen (Werkstatt-Handbücher, nicht der Klang): Vespa ET2 50 / LX50 2T / S 50 2T, Leerlauf 1.800 ± 100/min,
+// Nennleistung S 50 2T 3,2 kW bei 7.500/min. Einzylinder-Zweitakter: eine Zündung je Umdrehung → Leerlauf ≈ 30 Hz, Volllast ≈ 125 Hz.
+// Klang [A]: Auspuff-Impulse (schmaler Puls + Resonanz), im Leerlauf gelegentliches Aussetzer („four-stroking“),
+// leichte Unregelmäßigkeit, CVT (Drehzahl folgt primär dem Gas, nicht linear der Geschwindigkeit). V5 klang nach Drohne, weil
+// Sägezahn+Suboktav-Rechteck durch einen weiten Tiefpass liefen und die Tonhöhe der Geschwindigkeit folgte.
 const ton = spiel.ton = { status: 'aus', drehzahl: 0, frequenz: 0, aufheulen: false, an: true };
 let AC = null, tonKnoten = null;
 function tonStarten() {
   if (AC || !ton.an) { if (AC && AC.state === 'suspended') AC.resume(); return; }
   const K = window.AudioContext || window.webkitAudioContext; if (!K) { ton.status = 'nicht unterstützt'; return; }
-  AC = new K(); const o1 = AC.createOscillator(), o2 = AC.createOscillator(), lp = AC.createBiquadFilter(), g1 = AC.createGain(), g2 = AC.createGain(), mg = AC.createGain();
-  o1.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = -1200; lp.type = 'lowpass'; lp.Q.value = 4; g2.gain.value = .35;
-  const n = AC.createBufferSource(), buf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  n.buffer = buf; n.loop = true; const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; const gn = AC.createGain();
-  o1.connect(g1); o2.connect(g2); g2.connect(g1); g1.connect(lp); n.connect(bp); bp.connect(gn); gn.connect(lp); lp.connect(mg); mg.connect(AC.destination);
-  mg.gain.value = 0; o1.start(); o2.start(); n.start();
-  tonKnoten = { o1, o2, lp, mg, gn, bp }; ton.status = AC.state;
+  AC = new K();
+  const o1 = AC.createOscillator(), oHalb = AC.createOscillator();
+  o1.type = 'triangle'; oHalb.type = 'triangle'; // Grundimpuls, kein Sägezahn-Drohne
+  const pul = AC.createBiquadFilter(); pul.type = 'bandpass'; pul.Q.value = 7; // Auspuffrohr-Resonanz
+  const hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80; hp.Q.value = .7;
+  const g1 = AC.createGain(), gHalb = AC.createGain(), mg = AC.createGain();
+  const n = AC.createBufferSource(), buf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  n.buffer = buf; n.loop = true;
+  const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.4; // mechanisches Klappern / Nadel
+  const gn = AC.createGain();
+  o1.connect(g1); oHalb.connect(gHalb); gHalb.connect(g1); g1.connect(pul); pul.connect(hp);
+  n.connect(bp); bp.connect(gn); gn.connect(hp); hp.connect(mg); mg.connect(AC.destination);
+  mg.gain.value = 0; o1.start(); oHalb.start(); n.start();
+  tonKnoten = { o1, oHalb, pul, hp, mg, gn, bp, g1, gHalb }; ton.status = AC.state;
   AC.onstatechange = () => { ton.status = AC.state; };
 }
 function tonAktualisieren(dt) {
   if (!AC || !tonKnoten) return;
   const v = Math.abs(R.v), gasStick = eingabe.stickAn ? Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY)) : 0, gasTaste = eingabe.tasten.has('up') ? 1 : 0;
-  const ziel = ton.aufheulen ? 1 : Math.min(1, .12 + .72 * Math.min(1, v / VMAX_STRASSE) + .16 * Math.max(gasStick, gasTaste));
-  ton.drehzahl += (ziel - ton.drehzahl) * Math.min(1, dt * (ziel > ton.drehzahl ? (ton.aufheulen ? 7 : 4) : 2.5));
-  const r = ton.drehzahl, f = 26 + r * 118 + (ton.aufheulen ? Math.sin(performance.now() / 45) * 3 : 0); ton.frequenz = f;
-  const t = AC.currentTime, k = tonKnoten;
-  k.o1.frequency.setTargetAtTime(f, t, .03); k.o2.frequency.setTargetAtTime(f, t, .03);
-  k.lp.frequency.setTargetAtTime(260 + r * 2200, t, .05); k.bp.frequency.setTargetAtTime(f * 6, t, .05);
-  k.gn.gain.setTargetAtTime(.25 + r * .6, t, .05); k.mg.gain.setTargetAtTime(ton.an ? .07 + r * .13 : 0, t, .05);
+  const gas = Math.max(gasStick, gasTaste);
+  // CVT [A]: Gas setzt die Solldrehzahl, Tempo nur schwach; im Stand ohne Gas = Leerlauf
+  const ziel = ton.aufheulen ? 1 : Math.min(1, (gas < .04 && v < .6) ? 0 : (.18 + .62 * Math.max(gas, .2 * Math.min(1, v / VMAX_STRASSE)) + .2 * gas));
+  ton.drehzahl += (ziel - ton.drehzahl) * Math.min(1, dt * (ziel > ton.drehzahl ? (ton.aufheulen ? 8 : 6) : 2.2));
+  const r = ton.drehzahl, t = AC.currentTime, k = tonKnoten;
+  const f = 30 + r * 100 + Math.sin(t * 17) * (1.2 + (1 - r) * 2.2); // 30–130 Hz plus Unruhe
+  ton.frequenz = f;
+  k.o1.frequency.setTargetAtTime(f, t, .025);
+  k.oHalb.frequency.setTargetAtTime(Math.max(12, f / 2), t, .025); // Leerlauf-Aussetzer (jeder zweite Takt)
+  k.gHalb.gain.setTargetAtTime(.55 * (1 - r) + .08, t, .05);
+  k.g1.gain.setTargetAtTime(.7 + r * .35, t, .05);
+  k.pul.frequency.setTargetAtTime(140 + r * 420, t, .05); // Resonanz wandert mit
+  k.pul.Q.setTargetAtTime(5 + r * 3, t, .08);
+  k.bp.frequency.setTargetAtTime(1800 + r * 1400, t, .05);
+  k.gn.gain.setTargetAtTime(.08 + r * .18, t, .05);
+  k.mg.gain.setTargetAtTime(ton.an ? .08 + r * .11 : 0, t, .05);
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach((n) => window.addEventListener(n, tonStarten, { passive: true }));
 // Knopf „Motor aufheulen“ (links unten, getrennt vom Stick rechts). Tastatur: H halten.
