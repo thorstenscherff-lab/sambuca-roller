@@ -54,18 +54,29 @@ spiel.ll2w = (a, b) => ll2w(a, b); spiel.w2ll = (a, b) => w2ll(a, b);
 // ---------- Daten vorbereiten ----------
 function vorbereiten() {
   W = D.meta.breite; H = D.meta.hoehe;
+  corsoN = D.namen.indexOf('Corso Umberto I'); BELEBT_N = new Set([corsoN, D.namen.indexOf('Viale Antonio Gramsci')].filter((n) => n >= 0));
   gitterGeb = neuesGitter(); gitterStr = neuesGitter();
   geb = D.gebaeude.map((b, i) => { const bb = bboxVon(b.p); insGitter(gitterGeb, bb, i, 4);
-    const d = (b.d || []).map((q) => { const qb = bboxVon(q.p); return { ...q, bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
+    const d = (b.d || []).map((q, j) => { const qb = bboxVon(q.p); return { ...q, j, bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
     return { ...b, bb, k: b.k || b.p, rahmen: dachRahmen(b, bb), d }; });
   str = D.strassen.map((s, i) => { const bb = bboxVon(s.p); insGitter(gitterStr, bb, i, s.b); return { ...s, bb, name: s.n >= 0 ? D.namen[s.n] : '' }; });
   fl = D.flaechen.map((f) => ({ ...f, bb: bboxVon(f.p), name: f.n >= 0 ? D.namen[f.n] : '' }));
   wz = D.wahrzeichen;
   passagen = str.filter((s) => s.d);
   // Straßen im Ort: Mittelpunkt eines Abschnitts < 12 m von einem Gebäude -> Gassenboden bis zu den Fassaden (V2, R3)
+  // V6.1: Ortsgrund (heller Pflasterboden) nur dort, wo die Straße wirklich im Ort liegt (Stücke à ≤4 m, Mitte < 12 m von einem Gebäude);
+  // vorher zog sich der 18-m-Streifen über die ganze Straße bis ins Umland (Madrice) und wirkte wie eine riesige Fahrbahn.
+  for (const s of str) { s.ogP = []; let cur = null;
+    for (let k = 0; k < s.p.length - 2; k += 2) { const ax = s.p[k], ay = s.p[k + 1], bx = s.p[k + 2], by = s.p[k + 3], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 4));
+      for (let j = 0; j < n; j++) { const x0 = ax + (bx - ax) * j / n, y0 = ay + (by - ay) * j / n, x1 = ax + (bx - ax) * (j + 1) / n, y1 = ay + (by - ay) * (j + 1) / n, mx = (x0 + x1) / 2, my = (y0 + y1) / 2; let nah = false;
+        for (const i of ausGitter(gitterGeb, mx - 12, my - 12, mx + 12, my + 12)) { const b = geb[i].bb; if (mx > b[0] - 12 && mx < b[2] + 12 && my > b[1] - 12 && my < b[3] + 12) { nah = true; break; } }
+        if (nah) { if (!cur) { cur = [x0, y0]; s.ogP.push(cur); } cur.push(x1, y1); } else cur = null; } } }
   for (const s of str) { s.imOrt = false; for (let k = 0; k < s.p.length - 2 && !s.imOrt; k += 2) { const mx = (s.p[k] + s.p[k + 2]) / 2, my = (s.p[k + 1] + s.p[k + 3]) / 2; for (const i of ausGitter(gitterGeb, mx - 12, my - 12, mx + 12, my + 12)) { const b = geb[i].bb; if (mx > b[0] - 12 && mx < b[2] + 12 && my > b[1] - 12 && my < b[3] + 12) { s.imOrt = true; break; } } } }
-  V5 = window.SAMBUCA_V6 || window.SAMBUCA_V5 || { kern: [], slots: [], poi_autos: [], menschen: [], verkehr: [], baeume_osm: [], baeume_gen: [], dachszenen: [], orte: [] };
+  V5 = window.SAMBUCA_V61 || window.SAMBUCA_V6 || window.SAMBUCA_V5 || { kern: [], slots: [], poi_autos: [], menschen: [], verkehr: [], baeume_osm: [], baeume_gen: [], dachszenen: [], orte: [] };
+  // Nur für die Kostenmessung: ?ohne=veg,pers,szen schaltet Vegetation, Personen bzw. Dachszenen ab (Standard: alles an)
+  { const o = new Set(((location.search.match(/[?&]ohne=([^&]*)/) || [])[1] || '').split(',')); if (o.has('veg')) V5 = { ...V5, baeume_gen: [], baeume_osm: [] }; if (o.has('szen')) V5 = { ...V5, dachszenen: [] }; if (o.has('pers')) V5 = { ...V5, menschen: [] }; }
   kern = V5.kern; kernBB = bboxVon(kern);
+  SZENEN_DACH = new Set((V5.dachszenen || []).filter((d) => d.j !== undefined).map((d) => d.geb * 100 + d.j));
   // V6-Orte (Polizia, Werkstatt Via Catena) an die bestehende Ortsliste hängen; Schild ist Gattungsname [T] t950u/t951u
   if (V5.orte && V5.orte.length) {
     const alt = D.orte || [];
@@ -86,7 +97,7 @@ function baeumeSaeen() {
   // V5 (t943u/t944u/t945u): Bäume im Kern aus OSM (natural=tree, echte Lage) und generiert (Seed fest, werkzeuge/baue_v5.py) [A].
   // Außerhalb des Kerns zeichnet zeichneUmland() Weinreben und Olivenhaine (generiert nach [T] t944u). Kein Luftbild.
   gitterBaum = neuesGitter(); baeume = [];
-  for (const b of V5.baeume_osm) baeume.push([b.c[0], b.c[1], 3.0 + hash(b.id % 100000) * 1.4, 'osm']);
+  for (const b of V5.baeume_osm) baeume.push([b.c[0], b.c[1], Math.min(3.0 + hash(b.id % 100000) * 1.4, b.rm ?? 99), 'osm']); // V6.1: Krone endet 0,6 m vor der Straßenfläche (rm aus baue_v61.py)
   for (const b of V5.baeume_gen) baeume.push([b.c[0], b.c[1], b.r, b.t]);
   baeume.forEach((b, i) => insGitter(gitterBaum, [b[0], b[1], b[0], b[1]], i, b[2] + 2));
 }
@@ -103,6 +114,8 @@ const OPT = !/[?&]opt=0(?:&|$)/.test(location.search); // V6: Leistungsoptionen,
 const KACHEL_MAX = OPT ? 72 : 40;
 function kachelM() { return KACHEL_PX / kachelSkala; }
 function pfad(c, p, s, ox, oy) { c.moveTo((p[0] - ox) * s, (p[1] - oy) * s); for (let i = 2; i < p.length; i += 2) c.lineTo((p[i] - ox) * s, (p[i + 1] - oy) * s); }
+let SZENEN_DACH = new Set();
+let corsoN = -1, BELEBT_N = new Set();
 function zeichneKachel(tx, ty) {
   const s = kachelSkala, km = kachelM(), ox = tx * km, oy = ty * km;
   const c = document.createElement('canvas'); c.width = c.height = KACHEL_PX; const g = c.getContext('2d');
@@ -118,7 +131,7 @@ function zeichneKachel(tx, ty) {
   g.lineJoin = 'round'; g.lineCap = 'round';
   g.fillStyle = g.strokeStyle = FARBE.ortsgrund; g.lineWidth = 12 * s;
   g.beginPath(); for (const b of bs) { pfad(g, b.p, s, ox, oy); g.closePath(); } g.fill(); g.stroke();
-  g.strokeStyle = FARBE.ortsgrund; g.beginPath(); for (const t of ss) { if (!t.imOrt || t.c === 'footway' || t.c === 'path' || t.c === 'steps' || t.c === 'track') continue; pfad(g, t.p, s, ox, oy); } g.lineWidth = 18 * s; g.stroke();
+  g.strokeStyle = FARBE.ortsgrund; g.beginPath(); for (const t of ss) { if (!t.imOrt || t.c === 'footway' || t.c === 'path' || t.c === 'steps' || t.c === 'track') continue; for (const q of t.ogP) pfad(g, q, s, ox, oy); } g.lineWidth = 18 * s; g.stroke();
   g.fillStyle = FARBE.ortsgrundFuge; g.globalAlpha = .35; for (let i = 0; i < 260; i++) { const h1 = hash(tx * 3571 + ty * 6007 + i * 17), h2 = hash(h1 * 1e9 + 7); g.fillRect(h1 * KACHEL_PX, h2 * KACHEL_PX, .5 * s, .35 * s); } g.globalAlpha = 1;
   // 3 Flächen
   for (const f of fl) { if (!im(f.bb, 2)) continue; g.beginPath(); pfad(g, f.p, s, ox, oy); g.closePath();
@@ -127,11 +140,12 @@ function zeichneKachel(tx, ty) {
   }
   // 4 Straßen: erst Ränder, dann Beläge
   const ordnung = ['track', 'path', 'footway', 'steps', 'pedestrian', 'service', 'residential', 'living_street', 'unclassified', 'tertiary', 'secondary'];
-  const sortiert = ss.slice().sort((a, b) => ordnung.indexOf(a.c) - ordnung.indexOf(b.c));
+  // V6.1 (C): Corso und Viale Gramsci werden zuletzt gezeichnet; Nebenstraßen überlagern sie nie
+  const belebt = (t) => t.n >= 0 && BELEBT_N.has(t.n);
+  const sortiert = ss.slice().sort((a, b) => (belebt(a) - belebt(b)) || (ordnung.indexOf(a.c) - ordnung.indexOf(b.c)));
   // V2 (R3): Gassen im Ort als Pflaster ohne schwarzen Rand, nur Hauptstraßen asphaltiert; Breite der Gasse = OSM-Abstand der Fassaden
   const gasse = (t) => t.c === 'residential' || t.c === 'living_street' || t.c === 'service' || t.c === 'pedestrian';
   for (const t of sortiert) { if (t.d || gasse(t)) continue; g.beginPath(); pfad(g, t.p, s, ox, oy); g.strokeStyle = 'rgba(31,28,30,.55)'; g.lineWidth = (t.b + (t.c === 'footway' || t.c === 'path' || t.c === 'track' ? .4 : .8)) * s; g.stroke(); }
-  const corsoN = D.namen.indexOf('Corso Umberto I');
   for (const t of sortiert) { if (t.d) continue; g.beginPath(); pfad(g, t.p, s, ox, oy);
     if (t.n === corsoN) { // V5b [T] t947u: Corso als dunkle Asphaltstraße, einspurig (keine Mittellinie); Gehwegkante innerhalb der OSM-Breite
       g.strokeStyle = FARBE.pflaster; g.lineWidth = t.b * s; g.stroke(); g.strokeStyle = '#d6cdb6'; g.lineWidth = (t.b - 0.9) * s; g.stroke(); g.strokeStyle = '#47443f'; g.lineWidth = (t.b - 1.2) * s; g.stroke(); continue; }
@@ -148,8 +162,15 @@ function zeichneKachel(tx, ty) {
   for (const b of bs) { if (b.m === 3 || !b.d.length) zeichneDach(g, b, s, ox, oy); else zeichneParzellen(g, b, s, ox, oy); }
   // 7b V5: Dachszenen (Easter Eggs) auf grauen Flachdächern, statisch, fester Seed [A]
   for (const d of V5.dachszenen) if (d.c[0] > ox - 8 && d.c[0] < ox + km + 8 && d.c[1] > oy - 8 && d.c[1] < oy + km + 8) zeichneDachszene(g, d, s, ox, oy);
-  // 8 Durchfahrten (Passage unter Gebäuden): gestrichelt markieren
-  for (const t of ss) { if (!t.d) continue; g.beginPath(); pfad(g, t.p, s, ox, oy); g.setLineDash([.8 * s, .8 * s]); g.strokeStyle = 'rgba(246,236,214,.75)'; g.lineWidth = .3 * s; g.stroke(); g.setLineDash([]); }
+  // 8 Durchgänge (OSM tunnel=building_passage): V6.1 (H) Straße hat Vorrang, das Dach ist an der Stelle ausgeschnitten: dunkle Torbogenwände, Straßenbelag, Schatten im Gang
+  g.lineCap = 'butt';
+  for (const t of ss) { if (!t.d) continue; const w = Math.min(t.b, 3.6), corso = t.n === corsoN;
+    g.beginPath(); pfad(g, t.p, s, ox, oy); g.strokeStyle = 'rgba(22,18,16,.92)'; g.lineWidth = (w + .7) * s; g.stroke();
+    g.strokeStyle = corso ? '#47443f' : FARBE.pflaster; g.lineWidth = w * s; g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,.20)'; g.lineWidth = w * .6 * s; g.stroke();
+    for (const e of [0, t.p.length - 2]) { const k = e === 0 ? 0 : t.p.length - 4, ax = t.p[e], ay = t.p[e + 1], bx = t.p[k === 0 ? 2 : k], by = t.p[k === 0 ? 3 : k + 1]; const l = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / l, ny = (bx - ax) / l;
+      g.beginPath(); g.moveTo((ax - ox + nx * w / 2) * s, (ay - oy + ny * w / 2) * s); g.lineTo((ax - ox - nx * w / 2) * s, (ay - oy - ny * w / 2) * s); g.strokeStyle = 'rgba(22,18,16,.9)'; g.lineWidth = .45 * s; g.stroke(); } }
+  g.lineCap = 'round';
   // 9 Wahrzeichen-Zusätze (Kuppel, Turm)
   for (const w of wz) { if (w.kuppel) kuppel(g, w.kuppel, s, ox, oy); if (w.turm) turm(g, w.turm, s, ox, oy); }
   // 10 V5: außerhalb des Spielfelds abgedunkelt, Rand gestrichelt
@@ -167,6 +188,7 @@ const DACH = {
   ziegel: ['#968674', '#8c7e6e', '#a0907c', '#84786a', '#92806c'],     // v4.5 ZIEGEL (graubraun, verwittert)
   terra: ['#ba7e62', '#b0765c', '#c2886a', '#b47a5e', '#bc8266'],      // v4.5 TERRA (Terrakotta, verblasst)
   flach: ['#a29e96', '#9a968f', '#aaa69d', '#938f89', '#9e9a91'],      // grau statt hell (Bauvorgabe 26.11. t884u), leicht warm [A]
+  weiss: ['#f4f1ea', '#efece4', '#f7f4ee'],
   first: '#e2d6be', bruestung: '#c6c3bb', flechte: 'rgba(118,116,104,.55)',
   // V4: Tonziegel (coppi siciliani), gebrannter Ton in Ocker- bis Rotbrauntönen, alt und verwittert bzw. neuere Terrakotta [A]
   tonZ: ['#b77650', '#a9694a', '#c08658', '#9d6145', '#b27052', '#c5905f', '#a7734f'], tonRinne: '#7a4a34',
@@ -180,7 +202,8 @@ function zeichneParzellen(g, b, s, ox, oy) {
     // Stufenschatten: höhere Parzelle wirft kurzen Schatten auf die niedrigeren Nachbarn (nur innerhalb des Blocks)
     if (q.h > 0) { g.save(); g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.clip();
       const dx = q.h * .32, dy = q.h * .42; g.fillStyle = 'rgba(24,18,16,.42)'; g.beginPath(); pfad(g, q.p.map((v, k) => v + (k % 2 ? dy : dx)), s, ox, oy); g.closePath(); g.fill(); g.restore(); }
-    const pal = q.t === 2 ? DACH.flach : q.t === 1 ? [DACH.terraRinne] : [DACH.tonRinne];
+    const szDach = q.t === 2 && SZENEN_DACH.has(b.i * 100 + q.j);  // V6.1 (G): Dach mit Szene weiß
+    const pal = szDach ? DACH.weiss : q.t === 2 ? DACH.flach : q.t === 1 ? [DACH.terraRinne] : [DACH.tonRinne];
     g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.fillStyle = pal[q.c % pal.length]; g.fill();
     const R0 = q.rahmen; g.save(); g.clip();
     g.translate((R0.cx - ox) * s, (R0.cy - oy) * s); g.rotate(q.r);
@@ -190,11 +213,11 @@ function zeichneParzellen(g, b, s, ox, oy) {
     const ton = (w) => w > 0 ? 'rgba(255,236,206,.10)' : 'rgba(30,10,0,.20)';
     const hid = b.i * 131 + q.c * 7 + Math.round(R0.cx * 10);
     if (q.t === 2) { // Flachdach grau: Plattenfugen, Brüstung, Wassertank, Antenne
-      g.strokeStyle = 'rgba(70,68,64,.16)'; g.lineWidth = lw(.05); g.beginPath(); for (let x = X0; x < X1; x += 1.1 * s) { g.moveTo(x, Y0); g.lineTo(x, Y1); } for (let y = Y0; y < Y1; y += 1.1 * s) { g.moveTo(X0, y); g.lineTo(X1, y); } g.stroke();
+      g.strokeStyle = szDach ? 'rgba(120,114,100,.14)' : 'rgba(70,68,64,.16)'; g.lineWidth = lw(.05); g.beginPath(); for (let x = X0; x < X1; x += 1.1 * s) { g.moveTo(x, Y0); g.lineTo(x, Y1); } for (let y = Y0; y < Y1; y += 1.1 * s) { g.moveTo(X0, y); g.lineTo(X1, y); } g.stroke();
       g.restore();
-      g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.bruestung; g.lineWidth = lw(.5); g.stroke();
+      g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = szDach ? '#d9d5c8' : DACH.bruestung; g.lineWidth = lw(.5); g.stroke();
       const fl = (R0.x1 - R0.x0) * (R0.y1 - R0.y0), u = hash(hid);
-      if (fl > 14 && u < .5) { const tx = (R0.cx + ca * R0.x0 * .45 - ox) * s, ty = (R0.cy + sa * R0.x0 * .45 - oy) * s, r = .55 * s;
+      if (!szDach && fl > 14 && u < .5) { const tx = (R0.cx + ca * R0.x0 * .45 - ox) * s, ty = (R0.cy + sa * R0.x0 * .45 - oy) * s, r = .55 * s;
         g.fillStyle = 'rgba(24,18,16,.5)'; g.beginPath(); g.arc(tx + .3 * s, ty + .4 * s, r, 0, 7); g.fill();
         g.fillStyle = u < .2 ? '#eceae4' : u < .38 ? '#96c4e2' : '#84888c'; g.beginPath(); g.arc(tx, ty, r, 0, 7); g.fill(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.08); g.stroke(); }
       if (fl > 30 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
@@ -417,8 +440,8 @@ function figur(g, x, y, a, s, kleid, haar = '#3a2a20', haut = '#d9a47c') { g.sav
 function zeichneDachszene(g, d, s, ox, oy) {
   // V6: Szene etwas größer und mit Kontrastplatte, damit sie bei Fahrzoom erkennbar bleibt; Dachzeichnung unverändert [A]
   const X = (d.c[0] - ox) * s, Y = (d.c[1] - oy) * s, m = d.g / 3 * 1.35; g.save(); g.translate(X, Y); g.rotate(d.r);
-  g.fillStyle = 'rgba(248,244,232,.55)'; g.strokeStyle = '#2a2420'; g.lineWidth = Math.max(2, .08 * s);
-  g.beginPath(); g.ellipse(0, 0, 2.2 * m * s, 2.0 * m * s, 0, 0, 7); g.fill(); g.stroke();
+  // V6.1 (G): keine Kreisplatte mehr; die Szene sitzt direkt auf dem weißen Flachdach
+  g.strokeStyle = '#2a2420';
   g.scale(m, m); g.lineWidth = .08 * s; g.strokeStyle = '#2a2420';
   const h1 = (k) => hash(Math.round(d.c[0] * 10) * 31 + Math.round(d.c[1] * 10) * 17 + k);
   const KL = ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#9b59b6', '#ecf0f1', '#1abc9c'];
@@ -487,8 +510,25 @@ function hindernisKollision() {
   return getroffen;
 }
 function zeichneParker(o) { zeichneAuto({ x: o.x, y: o.y, kurs: o.k, farbe: o.farbe, typ: 'auto', geparkt: true }); }
-const MENSCH_S = 4.8; // V6 [A]: bei Stand-Zoom ~19 CSS-px Körper (V5: ~7), dunkle Kontur; Kollision 0,7 m statt 0,3 m
-function zeichneMensch(m) { figur(ctx, m.x, m.y, m.k, MENSCH_S, ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#ecf0f1'][m.f % 6], ['#3a2a20', '#1c1c1c', '#c9c9c9', '#8a4b2a', '#d8b25a', '#3a2a20'][m.f % 6]); }
+// V6.1 (B): Mensch in Draufsicht, gut erkennbar [A]: Schlagschatten (Licht oben links, Schatten nach unten rechts), Schultern, Arme mit Händen, Kopf mit Haaren.
+// Größe bewusst überhöht (Schulterbreite 1,8 m statt ca. 0,5 m, Kopf 0,75 m); Fußabdruck 1,05 m Radius, Mindestabstand der Mittelpunkte 2,7 m (baue_v61.py).
+const MENSCH_MASS = 1.5; // Überhöhung gegenüber den Zeichenmaßen unten: Schultern 1,8 m, Kopf 0,75 m, Fußabdruck 1,05 m Radius
+const MENSCH_FARBEN = ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#ecf0f1'], MENSCH_HAAR = ['#3a2a20', '#1c1c1c', '#c9c9c9', '#8a4b2a', '#d8b25a', '#3a2a20'], MENSCH_HAUT = ['#e0b08a', '#c68c63', '#e8c3a0', '#a86f4a', '#d9a47c', '#f0cfb0'];
+function zeichneMensch(m) {
+  const c = ctx, px = 1 / kam.z, lw = Math.max(.07, 1.6 * px) / MENSCH_MASS; c.save(); c.translate(m.x, m.y); c.scale(MENSCH_MASS, MENSCH_MASS);
+  // Schlagschatten: länglich nach unten rechts (Weltrichtung), unabhängig von der Blickrichtung der Figur
+  c.fillStyle = 'rgba(14,10,8,.42)'; c.beginPath(); c.ellipse(.62, .82, .34, 1.15, -.64, 0, 7); c.fill();
+  c.fillStyle = 'rgba(14,10,8,.5)'; c.beginPath(); c.ellipse(.1, .12, .72, .5, 0, 0, 7); c.fill();
+  c.rotate(m.k); const kl = MENSCH_FARBEN[m.f % 6], hr = MENSCH_HAAR[m.f % 6], ht = MENSCH_HAUT[m.f % 6]; c.lineJoin = 'round'; c.strokeStyle = '#1a1410'; c.lineWidth = lw;
+  for (const sg of [-1, 1]) { // Arme (Ärmel) und Hände
+    c.fillStyle = kl; c.beginPath(); c.ellipse(.08, sg * .6, .34, .14, sg * .12, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = ht; c.beginPath(); c.arc(.38, sg * .62, .11, 0, 7); c.fill(); c.lineWidth = lw * .7; c.stroke(); c.lineWidth = lw; }
+  c.fillStyle = kl; c.beginPath(); c.ellipse(0, 0, .26, .52, 0, 0, 7); c.fill(); c.stroke();      // Schultern und Rumpf
+  c.fillStyle = 'rgba(255,255,255,.28)'; c.beginPath(); c.ellipse(-.04, -.12, .12, .26, 0, 0, 7); c.fill();
+  c.fillStyle = ht; c.beginPath(); c.arc(.04, 0, .25, 0, 7); c.fill(); c.stroke();                // Kopf
+  c.fillStyle = hr; c.beginPath(); c.arc(-.02, 0, .23, Math.PI * .5, Math.PI * 1.5); c.fill();    // Haare (hinten)
+  c.restore();
+}
 
 // ---------- Roller ----------
 const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0, aufStrasse: true, strasse: '' };
@@ -874,7 +914,7 @@ function probeStatik(x, y) {
   const r = { rand: kern.length && !punktInPoly(x, y, kern) ? 1 : 0, geb: probeGeb(x, y), mensch: 0, baum: '', szene: 0, deko: 0 };
   for (const m of menschen) if (Math.hypot(x - m.x, y - m.y) < ROLLER_R + .7) { r.mensch = 1; break; }
   for (const i of ausGitter(gitterBaum, x - 8, y - 8, x + 8, y + 8)) { const b = baeume[i]; if (Math.hypot(x - b[0], y - b[1]) < b[2]) { r.baum = b[3]; break; } }
-  for (const d of V5.dachszenen) if (Math.hypot(x - d.c[0], y - d.c[1]) < 2.2 * d.g / 3 * 1.35) { r.szene = 1; break; }
+  for (const d of V5.dachszenen) if (Math.hypot(x - d.c[0], y - d.c[1]) < (d.j === undefined ? 2.2 * d.g / 3 * 1.35 : 1.1 * d.g)) { r.szene = 1; break; }
   for (const w of wz) { if (w.kuppel && Math.hypot(x - w.kuppel[0], y - w.kuppel[1]) < w.kuppel[2]) r.deko = 1; if (w.turm && Math.max(Math.abs(x - w.turm[0]), Math.abs(y - w.turm[1])) < w.turm[2] / 2) r.deko = 1; }
   return r;
 }
@@ -884,6 +924,7 @@ function probeEcht(x, y) {
   R.x = sv.x; R.y = sv.y; R.vx = sv.vx; R.vy = sv.vy; R.kurs = sv.kurs; R.inKontakt = sv.inKontakt; R.kontaktZeit = sv.kz; R.letzterStoss = sv.ls; spiel.kollisionen = sv.kol; wackeln = sv.w; R.wendet = sv.wendet;
   return d;
 }
+spiel.inGebRoh = (x, y) => { for (const i of ausGitter(gitterGeb, x, y, x, y)) if (punktInPoly(x, y, geb[i].p)) return geb[i].i; return 0; }; spiel.farbe = () => FARBE;
 spiel.probeStatik = probeStatik; spiel.probeParker = probeParker; spiel.probeEcht = probeEcht; spiel.baumAnzahl = () => baeume.length;
 
 spiel.kamera = kam;

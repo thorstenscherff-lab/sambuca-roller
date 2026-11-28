@@ -1,0 +1,7 @@
+// B: Personen gegen Parker/POI-Autos über 200 Seeds: Fußabdruck-Kreis (r) gegen Auto-Rechteck (1,95 × 0,85 m Halbachsen). Aufruf: node personen_parker_v61.js <URL> <r> <Ausgabe.json>
+const { chromium } = require('playwright'); const fs = require('fs'); const URL = process.argv[2], RF = +process.argv[3], OUT = process.argv[4];
+(async () => { const b = await chromium.launch(); const p = await b.newPage(); await p.goto(URL + '?seed=1&verkehr=0', { waitUntil: 'load' }); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit, null, { timeout: 30000 });
+  const r = await p.evaluate((RF) => { const S = window.__spiel; let paare = 0, seeds = 0, minD = 99; const bsp = [];
+    for (let sd = 1; sd <= 200; sd++) { S.neustart(sd); let n = 0; for (const m of S.menschen) for (const o of S.parker) { const c = Math.cos(o.k), s = Math.sin(o.k), dx = m.x - o.x, dy = m.y - o.y, u = dx * c + dy * s, v = -dx * s + dy * c; const qx = Math.max(-1.95, Math.min(1.95, u)), qy = Math.max(-.85, Math.min(.85, v)); const d = Math.hypot(u - qx, v - qy); minD = Math.min(minD, d); if (d < RF) { n++; if (bsp.length < 5) bsp.push({ seed: sd, m: [m.x, m.y], auto: [o.x, o.y], d: +d.toFixed(2), fest: !!o.fest }); } } paare += n; if (n) seeds++; }
+    return { fussabdruck_r: RF, seeds: 200, paare_person_auto_ueberlappt: paare, seeds_betroffen: seeds, min_abstand_person_zu_autorechteck_m: +minD.toFixed(2), beispiele: bsp }; }, RF);
+  fs.writeFileSync(OUT, JSON.stringify(r, null, 1)); console.log(JSON.stringify(r)); await b.close(); })();
