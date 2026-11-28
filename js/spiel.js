@@ -583,7 +583,7 @@ spiel.lenkGrenze = lenkGrenze;
 // V2 (R6): Touch nur per Stick. Stick-Richtung = Fahrtrichtung (Bildschirm = Karte, Norden oben), Ausschlag = Tempo, loslassen = zügig ausrollen [A].
 // Tastatur (Desktop) bleibt klassisch: Pfeil hoch/W Gas, runter/S Bremse bzw. rückwärts, links/rechts lenken, Leertaste Bremse.
 function physik(dt) {
-  const k = eingabe.tasten;
+  const k = eingabe.tasten; R.stickDiff = null;
   const fx0 = Math.cos(R.kurs), fy0 = Math.sin(R.kurs);
   let vf = R.vx * fx0 + R.vy * fy0; let vl = -R.vx * fy0 + R.vy * fx0;
   strasseAktualisieren();
@@ -599,7 +599,7 @@ function physik(dt) {
     let vZiel = ausschlag * vmax * (Math.abs(diff) > 1.9 ? .25 : 1 - .45 * Math.abs(diff) / 1.9);
     if (Math.abs(diff) > 1.2) vZiel = Math.min(vZiel, 3.2);                     // zum Wenden abbremsen wie ein Fahrer (~11 km/h) [A]
     if (Math.abs(diff) > 2.2) vZiel = Math.min(vZiel, 1.5);                     // Kehrtwende: Schritttempo, voller Einschlag (~5 km/h) [A]
-    R.wendet = Math.abs(diff) > .9;
+    R.wendet = Math.abs(diff) > .9; R.stickDiff = diff;
     if (vf < vZiel) vf += (vf < 4 ? 7 : vf < 13.5 ? 4.6 : 3.2) * dt; else vf -= Math.min(vf - vZiel, 9 * dt);
     R.lenk = Math.max(-1, Math.min(1, diff * 2));
   } else if (tastatur) {
@@ -682,6 +682,10 @@ function kollision(dt = 1 / 60) {
     if (R.kontaktAlter < .3 && gasAn) { const A = R.klemmA; if (!A || Math.hypot(R.x - A[0], R.y - A[1]) > .3) { R.klemmA = [R.x, R.y]; R.klemmAt = 0; } else R.klemmAt += dt; } else { R.klemmA = null; R.klemmAt = 0; }
     if (R.kontaktAlter < .3 && gasAn && (Math.hypot(R.vx, R.vy) < .5 || R.klemmAt > .35)) R.klemm = Math.max((R.klemm || 0) + dt, R.klemmAt); else R.klemm = 0;
     if (R.klemm > .35) { const l = Math.hypot(R.klemmNx, R.klemmNy); if (l > 1e-6) { const d = wrap(Math.atan2(R.klemmNy, R.klemmNx) - R.kurs); if (Math.abs(d) > 1.2) R.kurs += Math.sign(d) * Math.min(Math.abs(d), 3.0 * dt); } } }
+  // V6.1 Korr. 16:16 (Gassenwende Vicolo Vivani): Kehrtwende in einer engen Gasse. Mit dem längeren Kollisionskörper reicht der Wendekreis in einer
+  // etwa 3 m schmalen Gasse nicht mehr; ein Fahrer schiebt dann mit den Füßen und dreht den Roller auf der Stelle (Reichweite des Körpers 1,25 m < 1,5 m).
+  // Nur bei gewollter Kehrtwende (Stick > 1,2 rad vom Kurs), Schritttempo und Wandkontakt in den letzten 0,35 s; im Freien (ohne Kontakt) wirkt es nicht.
+  if (R.wendet && R.stickDiff != null && Math.abs(R.stickDiff) > 1.2 && (getroffen || R.kontaktAlter < .35) && Math.hypot(R.vx, R.vy) < 1.8) R.kurs += Math.sign(R.stickDiff) * Math.min(Math.abs(R.stickDiff), 2.4 * dt);
   if (getroffen) R.kontaktZeit = performance.now();
   if (getroffen) { if (!R.inKontakt && performance.now() - (R.letzterStoss || 0) > 400) { R.letzterStoss = performance.now(); spiel.kollisionen++; wackeln = Math.min(.6, Math.hypot(R.vx, R.vy) / 14); } R.inKontakt = true; } else R.inKontakt = false;
 }
