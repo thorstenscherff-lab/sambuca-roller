@@ -158,6 +158,12 @@ SLOTS = gew
 # ---------- B/C) POIs (OSM, nur Lage und Gattung) ----------
 poi_autos, menschen, poi_info = [], [], []
 PERS_ABST = 2.7
+# Personen stehen nie auf der (nominellen) Fahrbahn: Abstand Mitte → Straßenmittellinie >= halbe OSM-Breite (Fahrstraßen und Gassen) [A]
+_FB = [(LineString(pts(s['p'])), s['b'] / 2) for s in D['strassen'] if s['c'] in FAHR]
+_FB_IDX = STRtree([l for l, _ in _FB])
+def auf_fahrbahn(x, y):
+    P = Point(x, y)
+    return any(_FB[i][0].distance(P) < _FB[i][1] for i in _FB_IDX.query(P.buffer(12)))
 for q in ERG['poi']:
     x, y = p(q['lat'], q['lon'])
     if not im_kern(x, y): continue
@@ -176,14 +182,14 @@ for q in ERG['poi']:
         if wand <= 14:
             n = 2 + int(h('m', q['id']) * 3)
             kandidaten = []
-            for ds in (1.5, 1.9, 2.5, 3.1):
+            for ds in (1.5, 1.9, 2.5, 3.1, 3.8, 4.5):
                 for k in range(-14, 15):
                     along = k * 0.5
                     kandidaten.append((abs(along) + ds * .3 + h('mp', q['id'], k, ds) * .2, a.x + vx * (wand - ds) + tx * along, a.y + vy * (wand - ds) + ty * along))
             kandidaten.sort(); gew_m = 0
             for _, mx, my in kandidaten:
                 if gew_m >= n: break
-                if in_geb(mx, my, 1.25) or not im_kern(mx, my, 4): continue
+                if in_geb(mx, my, 1.25) or not im_kern(mx, my, 4) or auf_fahrbahn(mx, my): continue
                 if any(math.hypot(mx - o['c'][0], my - o['c'][1]) < PERS_ABST for o in menschen): continue
                 if any(math.hypot(mx - o['c'][0], my - o['c'][1]) < 3.8 for o in poi_autos): continue
                 menschen.append(dict(c=[round(mx, 2), round(my, 2)], k=round(math.atan2(-vy, -vx) + (h('mk', q['id'], gew_m) - .5) * 1.4, 2), f=int(h('mf', q['id'], gew_m) * 6)))
