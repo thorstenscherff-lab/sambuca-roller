@@ -19,7 +19,7 @@ const BASIS = process.argv[2] || 'http://127.0.0.1:8770/'; const OUT = process.a
       const o = Math.max(0, e.w / 2 - 0.6), lanes = [0, -o / 2, o / 2, -o, o], veg = [0, -o / 2, o / 2, -o, o, -(e.w / 2 + 0.6), e.w / 2 + 0.6];
       const rec = { ei, w: e.w, L, n, lanes, sm: [], inFeld: false };
       for (const [x, y, nx, ny] of sm) {
-        const ls = lanes.map((u) => { const X = x + nx * u, Y = y + ny * u; const s = S.probeStatik(X, Y); return { X, Y, s }; });
+        const kurs = Math.atan2(-nx, ny); const ls = lanes.map((u) => { const X = x + nx * u, Y = y + ny * u; const s = S.probeStatik(X, Y, kurs); return { X, Y, s }; }); // V6.1 Korr. 13:49: Rollerkörper längs der Kante (Kreise entlang der Grafik)
         const vg = veg.map((u, vi) => { const s = S.probeStatik(x + nx * u, y + ny * u); return s.baum ? s.baum : vi >= 5 ? '' : s.szene ? 'szene' : s.deko ? 'deko' : ''; });
         const stat = ls.map((l) => (l.s.rand ? 'rand' : l.s.geb ? 'geb' : l.s.mensch ? 'mensch' : ''));
         rec.sm.push({ x, y, nx, ny, ls: ls.map((l) => [l.X, l.Y]), stat, vg, rand0: ls[0].s.rand }); if (!ls[0].s.rand) rec.inFeld = true; }
@@ -30,8 +30,8 @@ const BASIS = process.argv[2] || 'http://127.0.0.1:8770/'; const OUT = process.a
   console.log('Kanten', JSON.stringify(stat));
   // Konsistenz Prädikat gegen die echte kollision(): 4000 Spurpunkte, Seed 1 (mit Parkern)
   const kons = await p.evaluate(() => { const S = window.__spiel, T = window.__T; let n = 0, ungleich = 0, beisp = []; const mix = [];
-    for (const k of T.kanten) { if (!k.inFeld) continue; for (let q = 0; q < k.sm.length; q += 3) for (let l = 0; l < 5; l++) mix.push([k.sm[q].ls[l][0], k.sm[q].ls[l][1]]); }
-    for (let i = 0; i < mix.length; i += Math.max(1, Math.floor(mix.length / 6000))) { const [x, y] = mix[i]; const st = S.probeStatik(x, y), pk = S.probeParker(x, y); const mein = !!(st.rand || st.geb || st.mensch || pk); const echt = S.probeEcht(x, y) > 1e-4; n++; if (mein !== echt) { ungleich++; if (beisp.length < 5) beisp.push({ x, y, mein, echt, st, pk }); } } return { geprueft: n, ungleich, beisp }; });
+    for (const k of T.kanten) { if (!k.inFeld) continue; for (let q = 0; q < k.sm.length; q += 3) for (let l = 0; l < 5; l++) mix.push([k.sm[q].ls[l][0], k.sm[q].ls[l][1], Math.atan2(-k.sm[q].nx, k.sm[q].ny)]); }
+    for (let i = 0; i < mix.length; i += Math.max(1, Math.floor(mix.length / 6000))) { const [x, y, ku] = mix[i]; const st = S.probeStatik(x, y, ku), pk = S.probeParker(x, y); const mein = !!(st.rand || st.geb || st.mensch || pk); const echt = S.probeEcht(x, y, ku) > 1e-4; n++; if (mein !== echt) { ungleich++; if (beisp.length < 5) beisp.push({ x, y, mein, echt, st, pk }); } } return { geprueft: n, ungleich, beisp }; });
   console.log('Konsistenz', JSON.stringify(kons));
   // Seeds
   const alle = []; const CH = 20;
