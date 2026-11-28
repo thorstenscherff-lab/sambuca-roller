@@ -1,17 +1,21 @@
-# Sambuca Roller – Testversion 4
+# Sambuca Roller – Testversion 5
 
-Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz von **Sambuca di Sicilia** fahren. Testversion 4 ist weiterhin eine reine Fahr-Testversion ohne Aufgaben, ohne Punkte, ohne Konto und ohne Server-Backend.
+Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz von **Sambuca di Sicilia** fahren. Testversion 5 ist weiterhin eine reine Fahr-Testversion ohne Aufgaben, ohne Punkte, ohne Konto und ohne Server-Backend.
 
 Online spielen: https://thorstenscherff-lab.github.io/sambuca-roller/
 
-## Was ist neu in Testversion 4
-- **Tonziegel statt „Wellblech“:** Die Schrägdächer sind jetzt Stück für Stück mit Hohlziegeln (Coppi) gedeckt. Rinnen- und Deckziegel wechseln sich ab. Jeder Ziegel ist etwa 0,5 m lang, leicht konisch und hat einen eigenen Tonton. Die Wölbung hat eine Licht- und eine Schattenseite, und einzelne Ziegel sind verwittert. Die Farben sind die von gebranntem Ton (rotbraun bis ocker), Terrakotta ist kräftiger. Flachdächer bleiben grau.
-- **Schneller fahren:** Auf Straßen sind jetzt bis zu 16,5 m/s möglich, also etwa 59 km/h (Testversion 3: 13,5 m/s, etwa 49 km/h). Bis 49 km/h beschleunigt der Roller wie bisher, darüber etwas sanfter. Abseits der Straßen bleibt es bei etwa 25 km/h. Lenkung und Wenden sind unverändert.
-- **Rollergeräusch:** Das Geräusch wird im Browser selbst erzeugt (WebAudio, keine Tondatei). Es gibt einen Leerlauf, und die Drehzahl steigt mit Tempo und Gas. Der Ton startet erst nach der ersten Berührung oder dem ersten Tastendruck. Mit T schaltet man den Ton am PC aus und wieder an.
-- **Knopf „Motor aufheulen“:** Der Knopf sitzt unten links, im Hoch- und im Querformat, getrennt vom Stick rechts und von der Minikarte. Halten lässt den Motor im Stand hochdrehen, dabei zittert der Roller und qualmt. Am PC macht das die Taste H (halten).
-- **Start auf der Strada Comunale Delfino** (OSM-Weg 1077949473, Mitte der Straße, Blick zum Westende). ↺ bzw. R führt dorthin zurück.
-- **Werkstatt auf der Karte:** An der bestätigten Lage steht eine Roller-Werkstatt als orangefarbene Stecknadel mit Schraubenschlüssel und dem Schild „Werkstatt“. Sie ist auch als Punkt auf der Minikarte. Sie ist fiktiv dargestellt, ohne Firmennamen, Schriftzug oder Logo.
-- **Noch nicht eingebaut, weil die Lage nicht belegt ist:** die Polizeistation und die zweite Werkstatt. Für beide gibt es keine bestätigte Koordinate, und es wurde nichts geraten.
+## Was ist neu in Testversion 5
+- **Spielfeld = Stadtkern:** Gefahren wird nur noch im Ortskern. Die Grenze ist aus den OSM-Gebäuden abgeleitet: alle Gebäude um 30 m erweitert und vereinigt, die größte Fläche genommen, dann um 18 m verkleinert, Löcher gefüllt und auf 4 m vereinfacht. Dazu kommt ein 25-m-Streifen um die Startstraße. Das ergibt etwa 0,66 km². Außerhalb ist das Bild abgedunkelt, und eine gestrichelte Linie zeigt den Rand. Der Rand wirkt wie eine Wand.
+- **Parkende Autos:** Vor Bars, Cafés, Restaurants und Geschäften (nur die Lage aus OSM, keine Namen und keine Schilder) steht je ein festes Auto. Dazu kommen bei jedem Neustart zufällig verteilte Autos. Auf dem Corso Umberto I steht etwa eines je 25 m, sonst eines je 140 m.
+- **Gassen können zugeparkt sein (Pacman-Prinzip):** In engen Gassen (frei höchstens 3,9 m) steht zufällig ein Auto in der Mitte, und der Roller kommt nicht vorbei. Dann muss man außen herum fahren. Bei jeder Verteilung prüft das Spiel, dass der Start und alle Ziele erreichbar bleiben: die Werkstatt, die Bars und Geschäfte sowie die Plätze.
+- **Maßstab:** Ein Auto ist 3,9 × 1,7 m groß (Kleinwagen), der Roller etwa 2,1 × 0,9 m. Der Roller ist damit kleiner gezeichnet als in Testversion 4 (dort 4,2 m). Ein heller Ring markiert ihn. Der Kollisionsradius bleibt 0,6 m.
+- **Verkehr:** Generische Autos und Roller fahren auf dem OSM-Straßennetz, aber nur auf breiten Straßen und nicht in Gassen. Sie halten an für den Spieler, das Vorderfahrzeug und parkende Autos. In Sackgassen und am Spielfeldrand wenden sie. Ein Zusammenstoß wirkt wie eine Wand, ohne Schaden. Mit `?verkehr=0` lässt sich der Verkehr abschalten.
+- **Corso Umberto I:** Er ist jetzt eine dunkle Asphaltstraße mit Gehwegkante, einspurig und ohne Mittellinie. Die Breite stammt aus den bisherigen OSM-Daten. Laut OSM ist er keine Einbahnstraße. Begegnen sich zwei Fahrzeuge, fahren beide langsam rechts heran. Wird es zu eng, wartet eines.
+- **Menschen vor Bars:** Vor Bars, Cafés und Restaurants stehen 2–4 generische Figuren, statisch.
+- **Dachszenen:** Auf grauen Flachdächern gibt es 8 Szenen, je 4 Mal: Sonnenliege, Grill, Party, Wäscheleine, Tauben, Nonna, Tomaten und Kräuter, Wassertank mit Katze. Sie sind statisch und mit festem Seed verteilt.
+- **Grün statt „Wüste“:** Auf Freiflächen wachsen Wiese, Büsche, Oliven, Pinien, Feigen und Zitrus. Sie sind generiert, mit festem Seed. Die 87 Einzelbäume aus OSM (natural=tree) stehen an ihrer echten Lage. Außerhalb des Spielfelds sind Weinreben und Olivenhaine angedeutet, ebenfalls generiert. Es wurden keine Luftbilder verwendet.
+- **Zoom:** Im Stand ist das Bild näher (Faktor 1,35), bei Höchsttempo weiter weg (Faktor 0,66). Dazwischen geht es weich über. Testversion 4 hatte 1,0 und 0,70.
+- Neustart mit ↺ oder R verteilt die Zufallsautos neu. `?seed=N` macht eine Verteilung wiederholbar.
 
 ## Steuerung
 | | PC (Tastatur) | Handy (Touch) |
@@ -25,7 +29,7 @@ Online spielen: https://thorstenscherff-lab.github.io/sambuca-roller/
 | Minikarte an/aus | M | – |
 
 ## Lokal starten
-Entweder `index.html` im Browser öffnen (das läuft ohne Server) oder `python3 -m http.server 8768` starten und dann http://127.0.0.1:8768/ öffnen.
+Entweder `index.html` im Browser öffnen (das läuft ohne Server) oder `python3 -m http.server 8769` starten und dann http://127.0.0.1:8769/ öffnen.
 
 ## Daten und Lizenz
 - Kartendaten: **© OpenStreetMap-Mitwirkende**, **ODbL 1.0** (https://www.openstreetmap.org/copyright), Abruf vom 27.10.2026. Der Hinweis steht im Spiel dauerhaft am unteren Rand. `daten/sambuca.js` und `werkzeuge/osm_auszug_2026-10-27.json` sind aus OSM abgeleitete Datenbanken unter ODbL 1.0.
@@ -34,6 +38,7 @@ Entweder `index.html` im Browser öffnen (das läuft ohne Server) oder `python3 
 - Es werden keine Geschäfte mit Namen, Schriftzug oder Logo angezeigt. Die einzige Ausnahme in der Funktion ist eine Roller-Werkstatt als neutrale Stecknadel „Werkstatt“. Ihre Lage stammt aus der bestätigten Ortsliste (eine von zwei genannten Werkstätten), der Betriebsname steht nicht im Spiel. Polizeistation und zweite Werkstatt fehlen, weil es keine belegte Lage gibt.
 - Der Ton wird im Browser synthetisiert. Es gibt keine Tondateien und keine fremden Aufnahmen.
 - Daten neu erzeugen: `python3 werkzeuge/baue_daten.py` (braucht `shapely`). Das Ergebnis ist byte-identisch reproduzierbar.
+- V5-Zusatzdaten: `python3 werkzeuge/baue_v5.py` erzeugt `daten/sambuca_v5.js` aus `daten/sambuca.js` und `werkzeuge/osm_ergaenzung_2026-11-28.json`. Diese Datei ist ein OSM-API-Abruf vom 28.11.2026 und enthält nur Lage und Gattung von Bars, Cafés, Restaurants und Geschäften sowie natural=tree. Das Ergebnis ist byte-identisch reproduzierbar. Ein Belegbild des Spielfelds erzeugt `python3 werkzeuge/bild_spielfeld_v5.py bild.png`.
 
 ## Bekannte Mängel
 1. Die Parzellen, die Dachanteile und die Ortsteilgrenzen sind geschätzt. Welches Haus welches Dach hat, stimmt nicht mit der Wirklichkeit überein.
@@ -41,13 +46,18 @@ Entweder `index.html` im Browser öffnen (das läuft ohne Server) oder `python3 
 3. Es gibt keine Gebäudehöhen und keinen Hang. Die KI-Autos sind einfach und haben keinen eigenen Ton.
 4. Auf echten Handys ist das Spiel noch nicht getestet.
 5. Im Test sinkt die Bildrate bei 57 km/h kurz auf 45 Bilder/s, im Schnitt liegt sie bei 56,7 (Testversion 3 bei 49 km/h: Minimum 49, Schnitt 58,6). Der Grund ist vermutlich, dass bei höherem Tempo mehr neue Kacheln gezeichnet werden müssen und die Ziegelkacheln aufwendiger sind (Schätzung).
-6. Polizeistation und zweite Werkstatt fehlen, weil ihre Lage nicht belegt ist.
+6. Polizeistation und zweite Werkstatt fehlen, weil ihre Lage nicht eindeutig belegt ist.
+7. Die SP 69 gibt es in den OSM-Daten nicht. Deshalb ist nur der Corso Umberto I belebt (mehr Parker und Verkehr).
+8. Das Spielfeld, die Dichten, die Fahrzeugzahl und die Vegetation sind geschätzt [A]. Die Vegetation ist generiert, nur die 87 OSM-Bäume stehen an echter Lage.
+9. Der Verkehr ist einfach gehalten. Er fährt den Straßengraph ab, ohne Blinker und ohne Vorfahrtsregeln.
 
 ## Selbsttest
 ```bash
-python3 -m http.server 8768 --bind 127.0.0.1 &                    # im Ordner der Testversion 4
-(cd ../v3 && python3 -m http.server 8767 --bind 127.0.0.1 &)        # Testversion 3 zum Vergleich
-cd test && npm i && npx playwright install chromium && TEST_AUSGABE=./ergebnis node selbsttest_v4.js
-python3 auswertung_bilder_v4.py ./ergebnis <Ordner Design v4.5>      # Dachvergleich, Kontaktbogen
-node hoerprobe.js hoerprobe.wav                                      # Hörprobe (9 s) mit derselben Synthese
+python3 -m http.server 8769 --bind 127.0.0.1 &                    # im Ordner der Testversion 5
+(cd ../v4 && python3 -m http.server 8768 --bind 127.0.0.1 &)        # Testversion 4 zum Vergleich
+cd test && npm i && npx playwright install chromium
+TEST_AUSGABE=./ergebnis node selbsttest_v5.js                        # Fahren, Wenden, Tempo, fps, Knopf/Ton – Vergleich V4
+TEST_AUSGABE=./ergebnis node verkehr_v5.js                           # Verkehr: fps mit/ohne, Dauerlauf 5 Seeds, Durchfahrbarkeit
+TEST_AUSGABE=./ergebnis node szenen_v5.js                            # Dachszenen, Menschen, Parker (Bilder)
+TEST_AUSGABE=./ergebnis node erreichbarkeit_sammeln_v5.js && python3 erreichbarkeit_v5.py ./ergebnis   # 200 Seeds, Rasterflutung
 ```

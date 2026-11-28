@@ -1,0 +1,258 @@
+"""V5-Ebenen für Sambuca Roller: Spielfeld (Stadtkern), Parkplätze, parkende Autos vor Bars/Geschäften, Menschen vor Bars,
+Verkehrsnetz (breite Straßen), Vegetation, Dachszenen. Eingaben: daten/sambuca.js (aus baue_daten.py, OSM-Auszug 27.10.2026)
+und werkzeuge/osm_ergaenzung_2026-11-28.json (OSM-API, nur Lage/Gattung). Ausgabe: daten/sambuca_v5.js. Deterministisch.
+Kein Luftbild, keine fremde Grafik. © OpenStreetMap-Mitwirkende, ODbL 1.0. Alle Schwellen und Dichten sind Schätzungen [A]."""
+import json, math, os, hashlib
+from shapely.geometry import Polygon, LineString, Point, MultiPolygon
+from shapely.ops import unary_union
+from shapely.strtree import STRtree
+HIER = os.path.dirname(os.path.abspath(__file__))
+txt = open(os.path.join(HIER, '..', 'daten', 'sambuca.js')).read(); D = json.loads(txt[txt.index('=') + 1:txt.rstrip().rindex(';')])
+ERG = json.load(open(os.path.join(HIER, 'osm_ergaenzung_2026-11-28.json')))
+M = D['meta']; LAT0, LON0, MLAT, MLON, X0, Y0 = M['lat0'], M['lon0'], M['mlat'], M['mlon'], M['x0'], M['y0']
+def p(la, lo): return ((lo - LON0) * MLON - X0, -(la - LAT0) * MLAT - Y0)
+def pts(f): return list(zip(f[0::2], f[1::2]))
+def h(*a):  # deterministischer Pseudozufall
+    return int(hashlib.md5(('|'.join(map(str, a))).encode()).hexdigest()[:8], 16) / 0xffffffff
+def r1(v): return round(v, 1)
+namen = D['namen']
+GEB = [Polygon(pts(b['p'])).buffer(0) for b in D['gebaeude']]
+GEB = [g if g.geom_type == 'Polygon' else max(g.geoms, key=lambda q: q.area) for g in GEB]
+baum_idx = STRtree(GEB)
+def in_geb(x, y, r=0.0):
+    pt = Point(x, y); 
+    for i in baum_idx.query(pt.buffer(r) if r else pt):
+        if (GEB[i].distance(pt) <= r) if r else GEB[i].contains(pt): return True
+    return False
+def strahl(x, y, nx, ny, maxd=12.0):
+    L = LineString([(x, y), (x + nx * maxd, y + ny * maxd)]); best = maxd + 1
+    for i in baum_idx.query(L):
+        s = GEB[i].intersection(L)
+        if not s.is_empty: best = min(best, Point(x, y).distance(s))
+    return best
+PLAETZE = [Polygon(pts(f['p'])).buffer(0) for f in D['flaechen'] if f['t'] == 'platz']
+# ---------- E) Spielfeld = Stadtkern [A] ----------
+# Herleitung: dichte Bebauung. Alle OSM-Gebäude um 30 m gepuffert und vereinigt, größte zusammenhängende Fläche,
+# dann um 18 m nach innen (Schließen: +30/-18 = 12 m Rand um die äußersten Häuser), Löcher gefüllt, auf 4 m vereinfacht.
+# Die Startstraße (Strada Comunale Delfino, B1) liegt am Ortsrand: sie wird mit einem 25-m-Korridor ganz ins Feld genommen.
+u = unary_union([g.buffer(30, 8) for g in GEB]); u = max(u.geoms, key=lambda q: q.area) if u.geom_type == 'MultiPolygon' else u
+kern = Polygon(u.buffer(-18, 8).exterior) if u.buffer(-18, 8).geom_type == 'Polygon' else Polygon(max(u.buffer(-18, 8).geoms, key=lambda q: q.area).exterior)
+start_im_kern = kern.contains(Point(*D['start']))
+if True:
+    delf = [s for s in D['strassen'] if s['n'] >= 0 and namen[s['n']] == 'Strada Comunale Delfino']
+    kern = unary_union([kern] + [LineString(pts(s['p'])).buffer(25, 8) for s in delf])
+    kern = Polygon(kern.exterior) if kern.geom_type == 'Polygon' else Polygon(max(kern.geoms, key=lambda q: q.area).exterior)
+kern = kern.simplify(4, preserve_topology=True)
+def im_kern(x, y, rand=0.0): return kern.contains(Point(x, y)) and (rand == 0 or kern.exterior.distance(Point(x, y)) > rand)
+# ---------- Straßen: Namen, Corso, freie Breite ----------
+def sname(s): return namen[s['n']] if s['n'] >= 0 else ''
+CORSO = unary_union([LineString(pts(s['p'])) for s in D['strassen'] if sname(s) == 'Corso Umberto I'])
+BELEBT = {'Corso Umberto I'}   # [T] t941u. SP 69 [T] t940u: in OSM nicht vorhanden -> Lücke, nicht geraten
+FAHR = ('secondary', 'tertiary', 'unclassified', 'residential', 'service', 'living_street')
+def slots_fuer(s, schritt=6.0):
+    """Parkplätze entlang einer Straße: Auto (3,9 x 1,7 m, Kleinwagen [A], t946u) rechts am Rand. Bedingungen [A]: Innenkante >= 2,4 m von der Mitte
+    (Fahrspur der KI frei), Restbreite zur Gegenseite >= 4,5 m, kein Haus/Platz unter dem Auto, >= 12 m von Kreuzungen, im Kern >= 8 m vom Rand."""
+    out = []; P = pts(s['p']); L = LineString(P); n = int(L.length // schritt)
+    for k in range(1, n):
+        d = k * schritt; a = L.interpolate(d); b = L.interpolate(min(L.length, d + 1)); c0 = L.interpolate(max(0, d - 1))
+        tx, ty = b.x - c0.x, b.y - c0.y; l = math.hypot(tx, ty) or 1; tx /= l; ty /= l
+        if d < 12 or L.length - d < 12: continue
+        if not im_kern(a.x, a.y, 8): continue
+        for seite in (1, -1):
+            nx, ny = -ty * seite, tx * seite
+            dr = strahl(a.x, a.y, nx, ny); dl = strahl(a.x, a.y, -nx, -ny)
+            if dr <= 12: off = dr - 1.05
+            else: off = s['b'] / 2 + 0.6
+            innen = off - 0.85; frei = innen + min(dl, 12)
+            if innen < 2.4 or frei < 4.5: continue
+            cx, cy = a.x + nx * off, a.y + ny * off
+            ecken = [(cx + tx * ex + nx * ey, cy + ty * ex + ny * ey) for ex in (-1.95, 1.95) for ey in (-0.85, 0.85)]
+            if any(in_geb(x, y) for x, y in ecken + [(cx, cy)]): continue
+            if any(pl.contains(Point(cx, cy)) for pl in PLAETZE): continue
+            kurs = math.atan2(ty, tx) if seite == 1 else math.atan2(-ty, -tx)
+            out.append(dict(x=cx, y=cy, k=kurs, frei=frei, corso=CORSO.distance(a) < 1.0, s=sname(s)))
+    return out
+SLOTS = []
+for s in D['strassen']:
+    if s['c'] in FAHR: SLOTS += slots_fuer(s)
+# Knotenabstand zu Kreuzungen (Graphknoten mit Grad >= 3)
+grad = {}
+for e in D['graph']['kanten']: grad[e['a']] = grad.get(e['a'], 0) + 1; grad[e['b']] = grad.get(e['b'], 0) + 1
+kreuz = [Point(*D['graph']['knoten'][i]) for i, g in grad.items() if g >= 3]
+kreuz_idx = STRtree(kreuz)
+def nah_kreuzung(x, y, r=12): return any(kreuz[i].distance(Point(x, y)) < r for i in kreuz_idx.query(Point(x, y).buffer(r)))
+SLOTS = [q for q in SLOTS if not nah_kreuzung(q['x'], q['y'])]
+# Überlappung vermeiden: Mindestabstand 5,5 m zwischen Slots (in Reihenfolge)
+gew = []
+for q in SLOTS:
+    if all(math.hypot(q['x'] - g['x'], q['y'] - g['y']) > 5.5 for g in gew[-60:]): gew.append(q)
+SLOTS = gew
+# ---------- B/C) POIs (OSM, nur Lage und Gattung) ----------
+poi_autos, menschen, poi_info = [], [], []
+for q in ERG['poi']:
+    x, y = p(q['lat'], q['lon'])
+    if not im_kern(x, y): continue
+    best = min(SLOTS, key=lambda s: math.hypot(s['x'] - x, s['y'] - y)) if SLOTS else None
+    dd = math.hypot(best['x'] - x, best['y'] - y) if best else 1e9
+    info = dict(id=q['id'], t=q['t'], c=[r1(x), r1(y)], auto=False, menschen=0)
+    if best and dd < 18:
+        poi_autos.append(dict(c=[r1(best['x']), r1(best['y'])], k=round(best['k'], 3), f=int(h('pf', q['id']) * 8))); info['auto'] = True; best['belegt'] = True
+    if q['t'] in ('bar', 'cafe', 'restaurant'):
+        # 2–4 Menschen an der Fassade vor dem Lokal: nächster Straßenpunkt, 0,7 m vor der Hauswand auf der Seite des Lokals [A]
+        cand = [s for s in D['strassen'] if s['c'] in FAHR + ('pedestrian', 'footway')]
+        bl = min(cand, key=lambda s: LineString(pts(s['p'])).distance(Point(x, y)))
+        L = LineString(pts(bl['p'])); a = L.interpolate(L.project(Point(x, y))); vx, vy = x - a.x, y - a.y; l = math.hypot(vx, vy) or 1; vx /= l; vy /= l
+        wand = strahl(a.x, a.y, vx, vy, 14); tx, ty = -vy, vx
+        if wand <= 14:
+            n = 2 + int(h('m', q['id']) * 3)
+            for j in range(n):
+                along = (j - (n - 1) / 2) * 0.9 + (h('ma', q['id'], j) - .5) * .4
+                mx, my = a.x + vx * (wand - 0.7) + tx * along, a.y + vy * (wand - 0.7) + ty * along
+                if in_geb(mx, my, 0.25): continue
+                menschen.append(dict(c=[round(mx, 2), round(my, 2)], k=round(math.atan2(-vy, -vx) + (h('mk', q['id'], j) - .5) * 1.4, 2), f=int(h('mf', q['id'], j) * 6)))
+                info['menschen'] += 1
+    poi_info.append(info)
+# Slots für zufällige Autos (ohne die von POI-Autos belegten); Dichte je Straße [A]: Corso 1 je 25 m, sonst 1 je 140 m
+slots_frei = [[r1(s['x']), r1(s['y']), round(s['k'], 3), 1 if s['corso'] else 0] for s in SLOTS if not s.get('belegt')]
+# ---------- Verkehrsnetz: Kanten im Kern mit freier Breite >= 4,8 m [A] (keine Gassen) ----------
+kanten_ok = []
+for i, e in enumerate(D['graph']['kanten']):
+    P = pts(e['p']); L = LineString(P)
+    if e['w'] < 5 or L.length < 1: kanten_ok.append(0); continue
+    ok = all(im_kern(*P[0]) for _ in [0]) and im_kern(*P[-1]) and kern.contains(L)
+    if ok:
+        for k in range(0, int(L.length // 4) + 1):
+            a = L.interpolate(k * 4); b = L.interpolate(min(L.length, k * 4 + 1)); tx, ty = b.x - a.x, b.y - a.y; l = math.hypot(tx, ty) or 1
+            nx, ny = -ty / l, tx / l
+            if min(strahl(a.x, a.y, nx, ny, 6), 6) + min(strahl(a.x, a.y, -nx, -ny, 6), 6) < 4.8: ok = False; break
+    if ok:  # V5b: Fahrspur samt Fahrzeugbreite (Versatz bis 1,75 m + halbe Breite 0,85 m = 2,6 m) darf nirgends in ein Haus ragen, Prüfung alle 1 m
+        for k in range(0, int(L.length) + 1):
+            a = L.interpolate(min(L.length, k)); b = L.interpolate(min(L.length, k + 0.5)); c0 = L.interpolate(max(0, k - 0.5)); tx, ty = b.x - c0.x, b.y - c0.y; l = math.hypot(tx, ty) or 1
+            nx, ny = -ty / l, tx / l
+            if any(in_geb(a.x + nx * d, a.y + ny * d) for d in (2.6, -2.6, 1.3, -1.3)): ok = False; break
+    kanten_ok.append((2 if CORSO.distance(L.interpolate(.5, normalized=True)) < 1 else 1) if ok else 0)
+
+# ---------- V5b [T] t946u: Gassenparker (Pacman-Prinzip) und Erreichbarkeitsziele ----------
+# Ein Auto (3,9 x 1,7 m) mittig in einer Gasse mit freier Breite W <= 3,9 m lässt je Seite < 1,1 m: der Roller (Kollisionsradius 0,6 m,
+# also 1,2 m breit) kommt nicht vorbei -> die Gasse ist gesperrt. Kandidaten alle 5 m auf Kanten des OSM-Straßengraphs [A].
+AUTO_L, AUTO_B, ROLLER_R = 3.9, 1.7, 0.6
+KN, KA = D['graph']['knoten'], D['graph']['kanten']
+KL = [LineString(pts(e['p'])) for e in KA]
+STRL = [(LineString(pts(t['p'])), t) for t in D['strassen']]; strl_idx = STRtree([l for l, _ in STRL])
+def klasse_bei(pt):
+    best = None
+    for i in strl_idx.query(pt.buffer(3)):
+        d = STRL[i][0].distance(pt)
+        if best is None or d < best[0]: best = (d, STRL[i][1]['c'], STRL[i][1].get('d', 0))
+    return best
+kante_im_kern = [1 if (KL[i].length > 0 and kern.contains(KL[i])) else 0 for i in range(len(KA))]
+gassen_slots = []
+for ei, e in enumerate(KA):
+    L = KL[ei]
+    if not kante_im_kern[ei] or L.length < 12: continue
+    for k in range(1, int(L.length // 5)):
+        d = k * 5.0
+        if d < 5 or L.length - d < 5: continue
+        a = L.interpolate(d); b = L.interpolate(min(L.length, d + 1)); c0 = L.interpolate(max(0, d - 1))
+        tx, ty = b.x - c0.x, b.y - c0.y; l = math.hypot(tx, ty) or 1; tx /= l; ty /= l; nx, ny = -ty, tx
+        kb = klasse_bei(a)
+        if not kb or kb[0] > 1.5 or kb[1] not in FAHR or kb[2]: continue
+        if not im_kern(a.x, a.y, 8) or in_geb(a.x, a.y) or nah_kreuzung(a.x, a.y, 9): continue
+        if any(pl.distance(a) < 2 for pl in PLAETZE): continue
+        if math.hypot(a.x - D['start'][0], a.y - D['start'][1]) < 25: continue
+        r_, l_ = strahl(a.x, a.y, nx, ny, 6), strahl(a.x, a.y, -nx, -ny, 6); W = r_ + l_
+        if not (AUTO_B + 0.5 <= W <= 3.9): continue
+        cx, cy = a.x + nx * (r_ - l_) / 2, a.y + ny * (r_ - l_) / 2
+        ok = True
+        for ex in (-AUTO_L / 2, -1.0, 0, 1.0, AUTO_L / 2):
+            px, py = cx + tx * ex, cy + ty * ex
+            if in_geb(px, py) or strahl(px, py, nx, ny, 3) < AUTO_B / 2 + 0.1 or strahl(px, py, -nx, -ny, 3) < AUTO_B / 2 + 0.1: ok = False; break
+        if not ok: continue
+        if any(math.hypot(g[0] - cx, g[1] - cy) < 10 for g in gassen_slots): continue
+        gassen_slots.append([r1(cx), r1(cy), round(math.atan2(ty, tx), 3), ei, round(W, 1)])
+# Ziele, die nach jedem Neustart erreichbar bleiben müssen [A]: Start (Strada Comunale Delfino), Orte (Werkstatt), Bars/Geschäfte (POI), Plätze
+def naechster_knoten(x, y):
+    best = None
+    for i, e in enumerate(KA):
+        if not kante_im_kern[i]: continue
+        for kn in (e['a'], e['b']):
+            dd = math.hypot(KN[kn][0] - x, KN[kn][1] - y)
+            if best is None or dd < best[0]: best = (dd, kn)
+    return best
+nachb = {}
+for i, e in enumerate(KA):
+    if kante_im_kern[i]: nachb.setdefault(e['a'], []).append((e['b'], i)); nachb.setdefault(e['b'], []).append((e['a'], i))
+def erreichbar(start, gesperrt=frozenset()):
+    seen = {start}; st = [start]
+    while st:
+        u = st.pop()
+        for v, i in nachb.get(u, []):
+            if i in gesperrt or v in seen: continue
+            seen.add(v); st.append(v)
+    return seen
+zroh = [('Start Strada Comunale Delfino', D['start'])] + [('Ort ' + o['t'], o['c']) for o in D['orte']] + \
+       [('POI ' + q['t'] + ' ' + str(q['id']), q['c']) for q in poi_info] + \
+       [('Platz ' + str(i), list(pl.representative_point().coords[0])) for i, pl in enumerate(PLAETZE) if im_kern(*pl.representative_point().coords[0])]
+startknoten = naechster_knoten(*D['start'])[1]; basis = erreichbar(startknoten)
+ziele = []
+for name, c in zroh:
+    dd, kn = naechster_knoten(*c)
+    ziele.append(dict(n=name, c=[r1(c[0]), r1(c[1])], k=kn, d=round(dd, 1), basis=kn in basis))
+# ---------- Vegetation ----------
+# OSM-Bäume (natural=tree, OSM-API 28.11.) an echter Lage; generierte Büsche/Bäume auf freien Flächen im Kern (fester Seed) [A];
+# außerhalb des Kerns zeichnet das Spiel Weinreben und Olivenhaine prozedural [T t944u „alles Wein oder Oliven“], generiert.
+STR_LINIEN = [(LineString(pts(s['p'])), s['b']) for s in D['strassen']]
+str_idx = STRtree([l for l, _ in STR_LINIEN])
+def auf_weg(x, y, rand):
+    pt = Point(x, y)
+    for i in str_idx.query(pt.buffer(12)):
+        l, b = STR_LINIEN[i]
+        if l.distance(pt) < b / 2 + rand: return True
+    return any(pl.distance(pt) < rand for pl in PLAETZE)
+osm_baeume = []
+for q in ERG['baeume']:
+    x, y = p(q['lat'], q['lon'])
+    if 0 <= x <= M['breite'] and 0 <= y <= M['hoehe']: osm_baeume.append(dict(c=[r1(x), r1(y)], id=q['id'], kern=im_kern(x, y)))
+gen = []
+minx, miny, maxx, maxy = kern.bounds; RAST = 7.0
+for gx in range(int(minx // RAST), int(maxx // RAST) + 1):
+    for gy in range(int(miny // RAST), int(maxy // RAST) + 1):
+        u1, u2, u3 = h('v', gx, gy), h('vx', gx, gy), h('vy', gx, gy)
+        x, y = (gx + u2) * RAST, (gy + u3) * RAST
+        if not im_kern(x, y) or in_geb(x, y, 1.6) or auf_weg(x, y, 1.6): continue
+        if any(math.hypot(b['c'][0] - x, b['c'][1] - y) < 4 for b in osm_baeume): continue
+        typ = 'busch' if u1 < .55 else 'olive' if u1 < .75 else 'pinie' if u1 < .83 else 'feige' if u1 < .93 else 'zitrus'
+        gr = 1.0 + h('vg', gx, gy) * (1.2 if typ == 'busch' else 2.2)
+        gen.append(dict(c=[r1(x), r1(y)], t=typ, r=round(gr, 1)))
+# ---------- Dachszenen (Easter Eggs) auf grauen Flachdächern [A] ----------
+SZENEN = ['liege', 'grill', 'party', 'waesche', 'tauben', 'nonna', 'tomaten', 'katze']
+kand = []
+for b in D['gebaeude']:
+    for j, q in enumerate(b.get('d', [])):
+        if q['t'] != 2: continue
+        g = Polygon(pts(q['p']))
+        if g.area < 30 or not im_kern(g.centroid.x, g.centroid.y): continue
+        kand.append((h('dach', b['i'], j), b['i'], j, g, q['r']))
+kand.sort()
+dach = []; zaehl = {s: 0 for s in SZENEN}; ANZ = 4  # je Szene 4 Dächer, Abstand >= 60 m zwischen gleichen Szenen
+for u0, bid, j, g, rr in kand:
+    s = SZENEN[int(u0 * 1e6) % len(SZENEN)]
+    if zaehl[s] >= ANZ: 
+        s = min(zaehl, key=lambda k: zaehl[k])
+        if zaehl[s] >= ANZ: break
+    c = g.representative_point()
+    if any(math.hypot(d['c'][0] - c.x, d['c'][1] - c.y) < (60 if d['s'] == s else 25) for d in dach): continue
+    groesse = min(4.0, math.sqrt(g.area) * .45)
+    dach.append(dict(s=s, c=[r1(c.x), r1(c.y)], r=rr, g=round(groesse, 1), geb=bid)); zaehl[s] += 1
+out = dict(meta=dict(stand='V5', quellen='OSM-Auszug 2026-10-27 (Gebäude, Straßen, Plätze); OSM-API-Abruf 2026-11-28 (Lage und Gattung von Bars/Cafés/Restaurants/Geschäften, natural=tree). © OpenStreetMap-Mitwirkende, ODbL 1.0',
+                     kern='Stadtkern [A]: OSM-Gebäude +30 m, größte Fläche, -18 m, ohne Löcher, vereinfacht 4 m' + '; + 25-m-Korridor um die Strada Comunale Delfino (Startstraße B1)',
+                     dichte='Zufallsparker [A]: Corso 1 je 25 m Slotlänge, übrige Straßen 1 je 140 m; Slots nur mit Restbreite >= 4,5 m und Innenkante >= 2,4 m von der Mitte. Gassenparker (t946u) sperren Gassen mit W <= 3,9 m, nur wenn alle Ziele erreichbar bleiben',
+                     vegetation='OSM natural=tree an echter Lage; übrige Vegetation generiert (Seed fest); Umland Wein/Oliven generiert nach [T] t944u; kein Luftbild'),
+           kern=[r1(v) for xy in list(kern.exterior.coords)[:-1] for v in xy], kern_flaeche=round(kern.area), start_im_kern=start_im_kern,
+           slots=slots_frei, gassen_slots=gassen_slots, kante_im_kern=kante_im_kern, ziele=ziele, startknoten=startknoten, auto_mass=[AUTO_L, AUTO_B], poi_autos=poi_autos, menschen=menschen, pois=poi_info, verkehr=kanten_ok,
+           baeume_osm=osm_baeume, baeume_gen=gen, dachszenen=dach)
+open(os.path.join(HIER, '..', 'daten', 'sambuca_v5.js'), 'w').write('window.SAMBUCA_V5=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n')
+print('Gassenslots %d auf %d Kanten | Ziele %d, davon im Grundnetz erreichbar %d' % (len(gassen_slots), len(set(g[3] for g in gassen_slots)), len(ziele), sum(z['basis'] for z in ziele)))
+print('Kern %.0f m² (%d Punkte), Start im Kern %s | Slots %d (Corso %d) | POI %d im Kern, POI-Autos %d, Menschen %d | Verkehrskanten %d (Corso %d) von %d | OSM-Bäume %d (im Kern %d), generiert %d | Dachszenen %d %s' % (
+    kern.area, len(kern.exterior.coords), start_im_kern, len(slots_frei), sum(s[3] for s in slots_frei), len(poi_info), len(poi_autos), len(menschen),
+    sum(1 for k in kanten_ok if k), sum(1 for k in kanten_ok if k == 2), len(kanten_ok), len(osm_baeume), sum(1 for b in osm_baeume if b['kern']), len(gen), len(dach), zaehl))

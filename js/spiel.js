@@ -3,9 +3,9 @@
 'use strict';
 (function () {
 const T0 = performance.now();
-const VERSION = 'v4.0-test';
+const VERSION = 'v5.0-test';
 const FARBE = {
-  feld: '#b9a066', feldDunkel: '#a88f58', baum: '#4f5a2b', baumHell: '#66733a',
+  feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
   parkplatz: '#6b6966', friedhof: '#7b8056',
   rand: '#1f1c1e', asphalt: '#5d5a55', asphaltHell: '#67645e', mittellinie: '#d8d0b4',
@@ -23,11 +23,12 @@ const FARBE = {
 };
 const KAMERA_SICHT_M = 48;       // V2 (R2/R3): kürzere Bildschirmseite zeigt ~48 m (V1: 160 m) [A]
 const ROLLER_R = 0.6;            // Kollisionsradius m (V1: 0,9) [A]
-const ROLLER_GRAFIK = 2.0;       // Grafik ca. 4,2 m lang (Lesbarkeit); auf dem Bildschirm ca. 2,8× so groß wie V1 wegen näherer Kamera [A]
+const ROLLER_GRAFIK = 1.0;       // V5 (t946u): maßstäblich zum Auto, Grafik ca. 2,1 m lang, 0,9 m breit (V4: 2,0 = 4,2 m) [A]; Kollisionsradius unverändert
 const $ = (id) => document.getElementById(id);
 const cv = $('welt'), ctx = cv.getContext('2d', { alpha: false });
 let D, W, H, dpr = 1, vw = 0, vh = 0;
 let geb = [], str = [], fl = [], wz = [], passagen = [];
+let V5 = null, kern = [], kernBB = [0, 0, 0, 0];  // V5: Spielfeld = Stadtkern [A]
 let gitterGeb, gitterStr, ZELLE = 32;
 const spiel = window.__spiel = { version: VERSION, bereit: false, fps: 0, frames: 0, kollisionen: 0, ladeMs: 0, fehler: [] };
 
@@ -63,6 +64,8 @@ function vorbereiten() {
   passagen = str.filter((s) => s.d);
   // Straßen im Ort: Mittelpunkt eines Abschnitts < 12 m von einem Gebäude -> Gassenboden bis zu den Fassaden (V2, R3)
   for (const s of str) { s.imOrt = false; for (let k = 0; k < s.p.length - 2 && !s.imOrt; k += 2) { const mx = (s.p[k] + s.p[k + 2]) / 2, my = (s.p[k + 1] + s.p[k + 3]) / 2; for (const i of ausGitter(gitterGeb, mx - 12, my - 12, mx + 12, my + 12)) { const b = geb[i].bb; if (mx > b[0] - 12 && mx < b[2] + 12 && my > b[1] - 12 && my < b[3] + 12) { s.imOrt = true; break; } } } }
+  V5 = window.SAMBUCA_V5 || { kern: [], slots: [], poi_autos: [], menschen: [], verkehr: [], baeume_osm: [], baeume_gen: [], dachszenen: [] };
+  kern = V5.kern; kernBB = bboxVon(kern);
   baeumeSaeen();
 }
 // Dachrahmen: Umriss gedreht auf die Traufrichtung a (x entlang First, y quer), Bereich in Metern
@@ -75,12 +78,12 @@ function dachRahmen(b, bb) {
 // Bäume nur außerhalb des Ortes, eigene Grafik, Lage zufällig [A]
 let baeume = [], gitterBaum;
 function baeumeSaeen() {
-  gitterBaum = neuesGitter();
-  let n = 0;
-  for (let i = 0; i < 9000 && baeume.length < 1600; i++) {
-    const x = hash(i * 7 + 1) * W, y = hash(i * 13 + 5) * H;
-    if (frei(x, y, 14, 9)) { const r = 1.8 + hash(i * 3 + 2) * 2.2; baeume.push([x, y, r]); insGitter(gitterBaum, [x, y, x, y], baeume.length - 1, r + 2); n++; }
-  }
+  // V5 (t943u/t944u/t945u): Bäume im Kern aus OSM (natural=tree, echte Lage) und generiert (Seed fest, werkzeuge/baue_v5.py) [A].
+  // Außerhalb des Kerns zeichnet zeichneUmland() Weinreben und Olivenhaine (generiert nach [T] t944u). Kein Luftbild.
+  gitterBaum = neuesGitter(); baeume = [];
+  for (const b of V5.baeume_osm) baeume.push([b.c[0], b.c[1], 3.0 + hash(b.id % 100000) * 1.4, 'osm']);
+  for (const b of V5.baeume_gen) baeume.push([b.c[0], b.c[1], b.r, b.t]);
+  baeume.forEach((b, i) => insGitter(gitterBaum, [b[0], b[1], b[0], b[1]], i, b[2] + 2));
 }
 function frei(x, y, abG, abS) {
   for (const i of ausGitter(gitterGeb, x - abG, y - abG, x + abG, y + abG)) { const b = geb[i].bb; if (x > b[0] - abG && x < b[2] + abG && y > b[1] - abG && y < b[3] + abG) return false; }
@@ -102,6 +105,7 @@ function zeichneKachel(tx, ty) {
   // 1 Grund (Feld) mit leichter Struktur
   g.fillStyle = FARBE.feld; g.fillRect(0, 0, KACHEL_PX, KACHEL_PX);
   g.fillStyle = FARBE.feldDunkel; for (let i = 0; i < 60; i++) { const h1 = hash(tx * 7919 + ty * 104729 + i * 31); const h2 = hash(h1 * 1e9 + 3); g.globalAlpha = .25; g.fillRect(h1 * KACHEL_PX, h2 * KACHEL_PX, 3 + hash(i + h1 * 1e6) * 14 * s / 5, 2 * s / 5 + 1); } g.globalAlpha = 1;
+  zeichneUmland(g, tx, ty, s, ox, oy, km);
   const bs = [...ausGitter(gitterGeb, ...q(10))].sort((a, b) => a - b).map((i) => geb[i]).filter((b) => im(b.bb, 10));
   const ss = [...ausGitter(gitterStr, ...q(12))].sort((a, b) => a - b).map((i) => str[i]).filter((t) => im(t.bb, 12));
   // 2 Ortsgrund: heller Pflasterboden um die Häuser (Gassen und Höfe von Fassade zu Fassade, wie im Ort) [A]
@@ -121,25 +125,33 @@ function zeichneKachel(tx, ty) {
   // V2 (R3): Gassen im Ort als Pflaster ohne schwarzen Rand, nur Hauptstraßen asphaltiert; Breite der Gasse = OSM-Abstand der Fassaden
   const gasse = (t) => t.c === 'residential' || t.c === 'living_street' || t.c === 'service' || t.c === 'pedestrian';
   for (const t of sortiert) { if (t.d || gasse(t)) continue; g.beginPath(); pfad(g, t.p, s, ox, oy); g.strokeStyle = 'rgba(31,28,30,.55)'; g.lineWidth = (t.b + (t.c === 'footway' || t.c === 'path' || t.c === 'track' ? .4 : .8)) * s; g.stroke(); }
+  const corsoN = D.namen.indexOf('Corso Umberto I');
   for (const t of sortiert) { if (t.d) continue; g.beginPath(); pfad(g, t.p, s, ox, oy);
+    if (t.n === corsoN) { // V5b [T] t947u: Corso als dunkle Asphaltstraße, einspurig (keine Mittellinie); Gehwegkante innerhalb der OSM-Breite
+      g.strokeStyle = FARBE.pflaster; g.lineWidth = t.b * s; g.stroke(); g.strokeStyle = '#d6cdb6'; g.lineWidth = (t.b - 0.9) * s; g.stroke(); g.strokeStyle = '#47443f'; g.lineWidth = (t.b - 1.2) * s; g.stroke(); continue; }
     g.strokeStyle = t.c === 'footway' || t.c === 'path' ? FARBE.fussweg : gasse(t) ? FARBE.pflaster : t.c === 'steps' ? FARBE.treppe : t.c === 'track' ? FARBE.feldweg : FARBE.asphalt;
     g.lineWidth = t.b * s; g.stroke();
     if (t.c === 'steps') { g.setLineDash([.25 * s, .35 * s]); g.strokeStyle = '#8a7b60'; g.stroke(); g.setLineDash([]); }
     if (t.c === 'secondary' || t.c === 'tertiary') { g.setLineDash([2.5 * s, 3 * s]); g.strokeStyle = FARBE.mittellinie; g.lineWidth = .15 * s; g.stroke(); g.setLineDash([]); }
   }
-  // 5 Bäume (außerhalb)
-  for (const i of [...ausGitter(gitterBaum, ...q(5))].sort((a, b) => a - b)) { const [x, y, r] = baeume[i];
-    g.fillStyle = 'rgba(20,14,10,.35)'; g.beginPath(); g.arc((x - ox + .8) * s, (y - oy + 1) * s, r * s, 0, 7); g.fill();
-    g.fillStyle = FARBE.baum; g.beginPath(); g.arc((x - ox) * s, (y - oy) * s, r * s, 0, 7); g.fill();
-    g.fillStyle = FARBE.baumHell; g.beginPath(); g.arc((x - ox - r * .3) * s, (y - oy - r * .3) * s, r * .5 * s, 0, 7); g.fill(); }
+  // 5 Bäume und Büsche (V5: OSM-Bäume an echter Lage + generierte Vegetation, Arten sizilientypisch [A])
+  for (const i of [...ausGitter(gitterBaum, ...q(5))].sort((a, b) => a - b)) zeichneBaum(g, baeume[i], s, ox, oy);
   // 6 Schatten der Häuser (Licht oben links)
   g.fillStyle = FARBE.schatten; g.beginPath(); for (const b of bs) { const h = b.m === 3 ? 2.6 : 1.4; pfad(g, b.p.map((v, k) => v + (k % 2 ? h * 1.1 : h * .8)), s, ox, oy); g.closePath(); } g.fill();
   // 7 Dächer: Wahrzeichen wie V2, alle anderen als Hausparzellen im Stil von Design v4.5 (V3)
   for (const b of bs) { if (b.m === 3 || !b.d.length) zeichneDach(g, b, s, ox, oy); else zeichneParzellen(g, b, s, ox, oy); }
+  // 7b V5: Dachszenen (Easter Eggs) auf grauen Flachdächern, statisch, fester Seed [A]
+  for (const d of V5.dachszenen) if (d.c[0] > ox - 8 && d.c[0] < ox + km + 8 && d.c[1] > oy - 8 && d.c[1] < oy + km + 8) zeichneDachszene(g, d, s, ox, oy);
   // 8 Durchfahrten (Passage unter Gebäuden): gestrichelt markieren
   for (const t of ss) { if (!t.d) continue; g.beginPath(); pfad(g, t.p, s, ox, oy); g.setLineDash([.8 * s, .8 * s]); g.strokeStyle = 'rgba(246,236,214,.75)'; g.lineWidth = .3 * s; g.stroke(); g.setLineDash([]); }
   // 9 Wahrzeichen-Zusätze (Kuppel, Turm)
   for (const w of wz) { if (w.kuppel) kuppel(g, w.kuppel, s, ox, oy); if (w.turm) turm(g, w.turm, s, ox, oy); }
+  // 10 V5: außerhalb des Spielfelds abgedunkelt, Rand gestrichelt
+  if (kern.length && !(kernBB[0] < ox && kernBB[2] > ox + km && kernBB[1] < oy && kernBB[3] > oy + km && allesImKern(ox, oy, km))) {
+    g.beginPath(); g.rect(0, 0, KACHEL_PX, KACHEL_PX); pfad(g, kern, s, ox, oy); g.closePath(); g.fillStyle = 'rgba(40,28,16,.30)'; g.fill('evenodd');
+    g.beginPath(); pfad(g, kern, s, ox, oy); g.closePath(); g.strokeStyle = 'rgba(31,28,30,.55)'; g.lineWidth = .9 * s; g.stroke();
+    g.setLineDash([1.6 * s, 1.2 * s]); g.strokeStyle = '#f2e6c4'; g.lineWidth = .45 * s; g.stroke(); g.setLineDash([]);
+  }
   return c;
 }
 // V3: Dachstil nach Design v4.5 (Palette, Tusche-Konturen, Zweiton-Schattierung, Firstlinien, Hohlziegel-Reihen, Wassertanks),
@@ -322,6 +334,7 @@ function miniVorbereiten() {
   for (const t of str) { if (t.c === 'footway' || t.c === 'path' || t.c === 'steps') continue; g.beginPath(); pfad(g, t.p, MINI_S, 0, 0); g.strokeStyle = '#2d2b2e'; g.lineWidth = Math.max(1.4, t.b * MINI_S * 1.6); g.stroke(); }
   for (const f of fl) { if (f.t !== 'platz') continue; g.beginPath(); pfad(g, f.p, MINI_S, 0, 0); g.fillStyle = '#e2d3a8'; g.fill(); }
   for (const b of geb) { g.beginPath(); pfad(g, b.p, MINI_S, 0, 0); g.fillStyle = b.m === 3 ? '#f0b070' : '#8a6f58'; g.fill(); }
+  if (kern.length) { g.beginPath(); g.rect(0, 0, miniBild.width, miniBild.height); pfad(g, kern, MINI_S, 0, 0); g.closePath(); g.fillStyle = 'rgba(30,22,12,.45)'; g.fill('evenodd'); g.beginPath(); pfad(g, kern, MINI_S, 0, 0); g.closePath(); g.strokeStyle = '#f2e6c4'; g.lineWidth = 1.2; g.stroke(); }
 }
 function zeichneOrt(o, X, Y) {
   // Stecknadel mit Schraubenschlüssel, Schild „Werkstatt“ (Gattungsname, kein Betrieb) [A]
@@ -343,8 +356,121 @@ function zeichneMini() {
   g.save(); g.translate(px / 2, px / 2); g.rotate(R.kurs); g.fillStyle = '#7fe0c0'; g.strokeStyle = '#1f1c1e'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.moveTo(7 * dpr, 0); g.lineTo(-5 * dpr, -5 * dpr); g.lineTo(-3 * dpr, 0); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 
+
+// ================= V5 =================
+function allesImKern(ox, oy, km) { return punktInPoly(ox, oy, kern) && punktInPoly(ox + km, oy, kern) && punktInPoly(ox, oy + km, kern) && punktInPoly(ox + km, oy + km, kern) && !kantenInRechteck(ox, oy, km); }
+function kantenInRechteck(ox, oy, km) { for (let i = 0; i < kern.length; i += 2) { const x = kern[i], y = kern[i + 1]; if (x > ox && x < ox + km && y > oy && y < oy + km) return true; } return false; }
+function imKern(x, y) { return !kern.length || punktInPoly(x, y, kern); }
+// Umland (außerhalb des Kerns): Weinreben-Reihen und Olivenhaine, Felder 40 m, Art und Reihenrichtung per Hash (generiert nach [T] t944u, kein Luftbild)
+function zeichneUmland(g, tx, ty, s, ox, oy, km) {
+  if (!kern.length || (ox > kernBB[0] && oy > kernBB[1] && ox + km < kernBB[2] && oy + km < kernBB[3] && allesImKern(ox, oy, km))) return;
+  g.save(); g.beginPath(); g.rect(0, 0, KACHEL_PX, KACHEL_PX); pfad(g, kern, s, ox, oy); g.closePath(); g.clip('evenodd');
+  const F = 40; const cx0 = Math.floor(ox / F), cy0 = Math.floor(oy / F), cx1 = Math.floor((ox + km) / F), cy1 = Math.floor((oy + km) / F);
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+    const u = hash(cx * 92821 + cy * 68917 + 11), x0 = (cx * F - ox) * s, y0 = (cy * F - oy) * s, w = F * s;
+    g.save(); g.beginPath(); g.rect(x0 + .6 * s, y0 + .6 * s, w - 1.2 * s, w - 1.2 * s); g.clip();
+    if (u < .55) { // Weinberg: Erde, Rebreihen alle 2,4 m, Reben als Punkte
+      g.fillStyle = '#b89a68'; g.fillRect(x0, y0, w, w); const a = (hash(cx * 31 + cy * 57) < .5 ? 0 : Math.PI / 2) + (hash(cx * 7 + cy * 3) - .5) * .5;
+      g.translate(x0 + w / 2, y0 + w / 2); g.rotate(a); g.fillStyle = '#5f6e2c'; g.strokeStyle = '#4c5a22'; g.lineWidth = .9 * s; g.setLineDash([.9 * s, .35 * s]);
+      g.beginPath(); for (let r = -w; r < w; r += 2.4 * s) { g.moveTo(-w, r); g.lineTo(w, r); } g.stroke(); g.setLineDash([]);
+    } else if (u < .93) { // Olivenhain: trockene Wiese, Bäume im 6-m-Raster mit Versatz
+      g.fillStyle = '#a9a56a'; g.fillRect(x0, y0, w, w);
+      for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) { const h1 = hash(cx * 1009 + cy * 2003 + i * 37 + j * 101), x = x0 + (i * 6 + 2.5 + (h1 - .5) * 1.4) * s, y = y0 + (j * 6 + 2.5 + (hash(h1 * 1e7) - .5) * 1.4) * s, r = (1.6 + h1 * .9) * s;
+        g.fillStyle = 'rgba(30,24,10,.32)'; g.beginPath(); g.arc(x + .6 * s, y + .7 * s, r, 0, 7); g.fill(); g.fillStyle = '#7d8a58'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#97a372'; g.beginPath(); g.arc(x - r * .3, y - r * .3, r * .45, 0, 7); g.fill(); }
+    } else { g.fillStyle = '#b3ad72'; g.fillRect(x0, y0, w, w); }
+    g.restore();
+  }
+  g.restore();
+}
+function zeichneBaum(g, [x, y, r, t], s, ox, oy) {
+  const X = (x - ox) * s, Y = (y - oy) * s, rr = r * s;
+  g.fillStyle = 'rgba(20,14,10,.33)'; g.beginPath(); g.arc(X + .7 * s, Y + .9 * s, rr, 0, 7); g.fill();
+  if (t === 'feige') { // Feigenkaktus: Gruppe ovaler Glieder
+    for (let k = 0; k < 6; k++) { const a = k * 1.05 + r, d = rr * .45; g.fillStyle = k % 2 ? '#6f8f6a' : '#5e7d5c'; g.beginPath(); g.ellipse(X + Math.cos(a) * d, Y + Math.sin(a) * d, rr * .38, rr * .26, a, 0, 7); g.fill(); }
+    return; }
+  const farbe = { busch: ['#56632e', '#6b7a3b'], olive: ['#7d8a58', '#99a575'], pinie: ['#3f5128', '#56693a'], zitrus: ['#3f6a2c', '#5a8a3c'], osm: ['#4a5a2a', '#62743a'] }[t] || ['#4f5a2b', '#66733a'];
+  g.fillStyle = farbe[0]; g.beginPath(); g.arc(X, Y, rr, 0, 7); g.fill();
+  if (t === 'pinie' || t === 'osm') { g.strokeStyle = 'rgba(255,255,230,.10)'; g.lineWidth = Math.max(1, .12 * s); g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * .785; g.moveTo(X, Y); g.lineTo(X + Math.cos(a) * rr * .9, Y + Math.sin(a) * rr * .9); } g.stroke(); }
+  g.fillStyle = farbe[1]; g.beginPath(); g.arc(X - rr * .3, Y - rr * .3, rr * .5, 0, 7); g.fill();
+  if (t === 'zitrus') { g.fillStyle = '#f0a020'; for (let k = 0; k < 5; k++) { const a = k * 1.3 + r * 3; g.beginPath(); g.arc(X + Math.cos(a) * rr * .55, Y + Math.sin(a) * rr * .55, .15 * s, 0, 7); g.fill(); } }
+}
+// Dachszenen in Draufsicht, fiktive generische Figuren, keine Schrift/Logos [A]
+function figur(g, x, y, a, s, kleid, haar = '#3a2a20', haut = '#d9a47c') { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = 'rgba(20,14,10,.3)'; g.beginPath(); g.ellipse(.08 * s, .1 * s, .28 * s, .2 * s, 0, 0, 7); g.fill();
+  g.fillStyle = kleid; g.beginPath(); g.ellipse(0, 0, .24 * s, .32 * s, 0, 0, 7); g.fill(); g.fillStyle = haut; g.beginPath(); g.arc(0, 0, .13 * s, 0, 7); g.fill(); g.fillStyle = haar; g.beginPath(); g.arc(-.03 * s, 0, .11 * s, Math.PI * .5, Math.PI * 1.5); g.fill(); g.restore(); }
+function zeichneDachszene(g, d, s, ox, oy) {
+  const X = (d.c[0] - ox) * s, Y = (d.c[1] - oy) * s, m = d.g / 3; g.save(); g.translate(X, Y); g.rotate(d.r); g.scale(m, m); g.lineWidth = .06 * s; g.strokeStyle = '#2a2420';
+  const h1 = (k) => hash(Math.round(d.c[0] * 10) * 31 + Math.round(d.c[1] * 10) * 17 + k);
+  const KL = ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#9b59b6', '#ecf0f1', '#1abc9c'];
+  switch (d.s) {
+    case 'liege': { g.fillStyle = '#f4f1e6'; g.fillRect(-1.0 * s, -.35 * s, 2.0 * s, .7 * s); g.strokeRect(-1.0 * s, -.35 * s, 2.0 * s, .7 * s); g.fillStyle = '#3a7bd5'; for (let k = 0; k < 5; k++) g.fillRect((-1 + k * .4) * s, -.35 * s, .2 * s, .7 * s);
+      g.fillStyle = '#d9a47c'; g.beginPath(); g.ellipse(-.1 * s, 0, .75 * s, .18 * s, 0, 0, 7); g.fill(); g.fillStyle = '#d9534f'; g.fillRect(-.15 * s, -.17 * s, .35 * s, .34 * s); g.fillStyle = '#3a2a20'; g.beginPath(); g.arc(-.8 * s, 0, .15 * s, 0, 7); g.fill();
+      g.globalAlpha = .85; for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#f4f1e6' : '#e67e22'; g.beginPath(); g.moveTo(1.3 * s, .9 * s); g.arc(1.3 * s, .9 * s, .9 * s, k * .785, (k + 1) * .785); g.fill(); } g.globalAlpha = 1; break; }
+    case 'grill': { g.fillStyle = '#2b2b2f'; g.beginPath(); g.arc(0, 0, .4 * s, 0, 7); g.fill(); g.fillStyle = '#e8572a'; for (let k = 0; k < 6; k++) { g.beginPath(); g.arc((h1(k) - .5) * .5 * s, (h1(k + 9) - .5) * .5 * s, .07 * s, 0, 7); g.fill(); }
+      g.strokeStyle = '#999'; g.lineWidth = .03 * s; g.beginPath(); for (let k = -3; k <= 3; k++) { g.moveTo(-.35 * s, k * .1 * s); g.lineTo(.35 * s, k * .1 * s); } g.stroke(); g.fillStyle = 'rgba(220,220,220,.35)'; g.beginPath(); g.arc(.5 * s, -.6 * s, .4 * s, 0, 7); g.arc(.9 * s, -1.0 * s, .3 * s, 0, 7); g.fill();
+      g.fillStyle = '#b5895a'; g.fillRect(-1.6 * s, .6 * s, 1.0 * s, .6 * s); for (let k = 0; k < 3; k++) figur(g, Math.cos(k * 2.1 + 1) * 1.0 * s, Math.sin(k * 2.1 + 1) * 1.0 * s, k * 2.1 + 1 + Math.PI, s, KL[(k + 2) % 8]); break; }
+    case 'party': { g.strokeStyle = '#2a2420'; g.lineWidth = .03 * s; g.beginPath(); g.moveTo(-1.8 * s, -1.4 * s); for (let k = 1; k <= 6; k++) g.lineTo((-1.8 + k * .6) * s, (k % 2 ? -1.0 : -1.4) * s); g.stroke();
+      for (let k = 0; k <= 6; k++) { g.fillStyle = KL[k % 8]; g.beginPath(); g.arc((-1.8 + k * .6) * s, (k % 2 ? -1.0 : -1.4) * s, .09 * s, 0, 7); g.fill(); }
+      g.fillStyle = '#f4f1e6'; g.fillRect(-.5 * s, -.3 * s, 1.0 * s, .6 * s); g.strokeRect(-.5 * s, -.3 * s, 1.0 * s, .6 * s); for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? '#3e8a5a' : '#8e2b2b'; g.beginPath(); g.arc((-.3 + k * .2) * s, 0, .06 * s, 0, 7); g.fill(); }
+      for (let k = 0; k < 6; k++) { const a = k * 1.05 + h1(k) * .4, rr = 1.1 + h1(k + 3) * .5; figur(g, Math.cos(a) * rr * s, Math.sin(a) * rr * s, a + Math.PI + (h1(k + 5) - .5), s, KL[k % 8], ['#3a2a20', '#d8b25a', '#1c1c1c', '#8a4b2a'][k % 4]); } break; }
+    case 'waesche': { g.strokeStyle = '#555'; g.lineWidth = .03 * s; for (const yy of [-.6, .6]) { g.beginPath(); g.moveTo(-1.8 * s, yy * s); g.lineTo(1.8 * s, yy * s); g.stroke(); for (let k = 0; k < 6; k++) { g.fillStyle = KL[(k + (yy > 0 ? 3 : 0)) % 8]; const w = (.3 + h1(k + yy * 10) * .3) * s; g.fillRect((-1.6 + k * .58) * s, yy * s, w, (.35 + h1(k * 3) * .3) * s); } }
+      g.fillStyle = '#c7b7a0'; g.beginPath(); g.ellipse(1.6 * s, 1.3 * s, .35 * s, .25 * s, 0, 0, 7); g.fill(); g.stroke(); break; }
+    case 'tauben': { g.fillStyle = '#8a6a48'; g.fillRect(-1.0 * s, -.7 * s, 1.4 * s, 1.0 * s); g.strokeRect(-1.0 * s, -.7 * s, 1.4 * s, 1.0 * s); g.strokeStyle = '#5a4630'; g.beginPath(); for (let k = 1; k < 4; k++) { g.moveTo((-1 + k * .35) * s, -.7 * s); g.lineTo((-1 + k * .35) * s, .3 * s); } g.stroke();
+      for (let k = 0; k < 7; k++) { const x = (h1(k) * 3.2 - 1.6) * s, y = (h1(k + 20) * 2.2 - .4) * s, a = h1(k + 40) * 6.28; g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = k % 3 ? '#9aa0a8' : '#c8ccd2'; g.beginPath(); g.ellipse(0, 0, .17 * s, .09 * s, 0, 0, 7); g.fill(); g.fillStyle = '#5c6470'; g.beginPath(); g.arc(.15 * s, 0, .05 * s, 0, 7); g.fill(); g.restore(); } break; }
+    case 'nonna': { g.fillStyle = '#7a5434'; g.fillRect(-.35 * s, -.35 * s, .7 * s, .7 * s); g.strokeRect(-.35 * s, -.35 * s, .7 * s, .7 * s); g.fillRect(-.45 * s, -.35 * s, .12 * s, .7 * s);
+      figur(g, 0, 0, 0, s, '#1f1f24', '#c9c9c9', '#e0b090'); g.fillStyle = '#f4f1e6'; g.beginPath(); g.arc(.9 * s, .1 * s, .3 * s, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#6b3f22'; g.beginPath(); g.arc(.9 * s, .1 * s, .08 * s, 0, 7); g.fill();
+      for (let k = 0; k < 3; k++) { g.fillStyle = '#b5552f'; g.beginPath(); g.arc((-1.2 + k * .45) * s, 1.0 * s, .18 * s, 0, 7); g.fill(); g.fillStyle = '#d94a6a'; g.beginPath(); g.arc((-1.2 + k * .45) * s, 1.0 * s, .1 * s, 0, 7); g.fill(); } break; }
+    case 'tomaten': { for (let b = 0; b < 2; b++) { g.fillStyle = '#c9a06a'; g.fillRect((-1.6 + b * 1.7) * s, -.5 * s, 1.4 * s, 1.0 * s); g.strokeRect((-1.6 + b * 1.7) * s, -.5 * s, 1.4 * s, 1.0 * s);
+        g.fillStyle = '#b5281e'; for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { g.beginPath(); g.arc((-1.48 + b * 1.7 + i * .22) * s, (-.38 + j * .25) * s, .08 * s, 0, 7); g.fill(); } }
+      for (let k = 0; k < 5; k++) { g.fillStyle = '#a0522d'; g.beginPath(); g.arc((-1.5 + k * .7) * s, 1.0 * s, .22 * s, 0, 7); g.fill(); g.fillStyle = k % 2 ? '#4f7f3a' : '#6a9a45'; g.beginPath(); g.arc((-1.5 + k * .7) * s, 1.0 * s, .16 * s, 0, 7); g.fill(); } break; }
+    case 'katze': { g.fillStyle = '#eceae4'; g.beginPath(); g.arc(0, 0, .75 * s, 0, 7); g.fill(); g.stroke(); g.strokeStyle = 'rgba(0,0,0,.15)'; g.beginPath(); g.arc(0, 0, .5 * s, 0, 7); g.stroke();
+      g.fillStyle = '#e08a3a'; g.beginPath(); g.ellipse(.1 * s, -.05 * s, .28 * s, .2 * s, .4, 0, 7); g.fill(); g.beginPath(); g.arc(.32 * s, .1 * s, .12 * s, 0, 7); g.fill(); g.strokeStyle = '#e08a3a'; g.lineWidth = .06 * s; g.beginPath(); g.arc(-.05 * s, .1 * s, .25 * s, 1.5, 3.2); g.stroke();
+      g.fillStyle = '#96c4e2'; g.beginPath(); g.arc(1.3 * s, .8 * s, .45 * s, 0, 7); g.fill(); g.strokeStyle = '#2a2420'; g.lineWidth = .06 * s; g.stroke(); break; }
+  }
+  g.restore();
+}
+// ---------- V5: parkende Autos (fest vor Bars/Geschäften aus OSM; zufällig je Neustart) und Menschen vor Bars ----------
+let parker = [], gitterPark, menschen = [];
+let seed = 1; const zufall = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+const DICHTE = { corso: 25, sonst: 140, gasseAnteil: .3 };   // m Straßenlänge je Zufallsparker [A], Slotabstand ca. 6 m; Gassenslots: 30 % belegt [A]
+let nachbarnKern = null;
+function alleZieleErreichbar(gesperrt) {
+  const G = D.graph; if (!nachbarnKern) { nachbarnKern = G.knoten.map(() => []); G.kanten.forEach((e, i) => { if (V5.kante_im_kern[i]) { nachbarnKern[e.a].push([e.b, i]); nachbarnKern[e.b].push([e.a, i]); } }); }
+  const gesehen = new Uint8Array(G.knoten.length), st = [V5.startknoten]; gesehen[V5.startknoten] = 1;
+  while (st.length) { const u = st.pop(); for (const [v, i] of nachbarnKern[u]) if (!gesehen[v] && !gesperrt.has(i)) { gesehen[v] = 1; st.push(v); } }
+  return V5.ziele.every((z) => !z.basis || gesehen[z.k]);
+}
+function weltVerteilen(sd) {
+  seed = (sd >>> 0) || 1; spiel.seed = seed; parker = []; gitterPark = neuesGitter();
+  for (const a of V5.poi_autos) parker.push({ x: a.c[0], y: a.c[1], k: a.k, farbe: AUTOFARBEN[a.f % AUTOFARBEN.length], fest: true });
+  for (const q of V5.slots) { const p = 6 / (q[3] ? DICHTE.corso : DICHTE.sonst); if (zufall() < p) { if (parker.some((o) => Math.hypot(o.x - q[0], o.y - q[1]) < 5.5)) continue; parker.push({ x: q[0], y: q[1], k: q[2], farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], fest: false, corso: !!q[3] }); } }
+  // V5b [T] t946u: Gassenparker sperren enge Gassen (Pacman-Prinzip); nur behalten, wenn Start und alle Ziele über den Straßengraph erreichbar bleiben [A]
+  const gesperrt = new Set(); let abgelehnt = 0;
+  for (const q of (V5.gassen_slots || [])) { if (zufall() >= DICHTE.gasseAnteil) continue; if (parker.some((o) => Math.hypot(o.x - q[0], o.y - q[1]) < 5.5)) continue;
+    gesperrt.add(q[3]); if (alleZieleErreichbar(gesperrt)) parker.push({ x: q[0], y: q[1], k: q[2], farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], fest: false, gasse: true, kante: q[3] }); else { gesperrt.delete(q[3]); abgelehnt++; } }
+  spiel.gesperrteGassen = gesperrt.size; spiel.gassenAbgelehnt = abgelehnt;
+  parker.forEach((o, i) => insGitter(gitterPark, [o.x - 2.4, o.y - 2.4, o.x + 2.4, o.y + 2.4], i, 0));
+  menschen = V5.menschen.map((m) => ({ x: m.c[0], y: m.c[1], k: m.k, f: m.f }));
+  spiel.parker = parker; spiel.menschen = menschen;
+}
+// Kreis (Roller) gegen gedrehtes Rechteck: nächster Punkt
+function rechteckPunkt(o, x, y, hl, hb) { const c = Math.cos(o.k), s = Math.sin(o.k), dx = x - o.x, dy = y - o.y; const u = dx * c + dy * s, v = -dx * s + dy * c; const cu = Math.max(-hl, Math.min(hl, u)), cv2 = Math.max(-hb, Math.min(hb, v)); return [o.x + cu * c - cv2 * s, o.y + cu * s + cv2 * c, Math.abs(u) <= hl && Math.abs(v) <= hb]; }
+function hindernisKollision() {
+  let getroffen = false;
+  for (const i of ausGitter(gitterPark, R.x - 3, R.y - 3, R.x + 3, R.y + 3)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny);
+    if (d < ROLLER_R || innen) { if (innen || d < 1e-6) { const c = Math.cos(o.k + Math.PI / 2), s = Math.sin(o.k + Math.PI / 2); const sg = ((R.x - o.x) * c + (R.y - o.y) * s) >= 0 ? 1 : -1; nx = c * sg; ny = s * sg; d = 0; } else { nx /= d; ny /= d; }
+      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
+  for (const m of menschen) { const dx = R.x - m.x, dy = R.y - m.y, d = Math.hypot(dx, dy); if (d < ROLLER_R + .3 && d > 1e-6) { const nx = dx / d, ny = dy / d; R.x = m.x + nx * (ROLLER_R + .3); R.y = m.y + ny * (ROLLER_R + .3); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
+  // Spielfeldrand: wie eine Wand (Anstoß, Gleiten)
+  if (kern.length && !punktInPoly(R.x, R.y, kern)) { let best = 1e9, bx = 0, by = 0; for (let i = 0, j = kern.length - 2; i < kern.length; j = i, i += 2) { const [d, qx, qy] = abstandSeg(R.x, R.y, kern[j], kern[j + 1], kern[i], kern[i + 1]); if (d < best) { best = d; bx = qx; by = qy; } }
+    const nx = (bx - R.x) / (best || 1), ny = (by - R.y) / (best || 1); R.x = bx + nx * .05; R.y = by + ny * .05; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; spiel.randKontakte = (spiel.randKontakte || 0) + 1; }
+  return getroffen;
+}
+function zeichneParker(o) { zeichneAuto({ x: o.x, y: o.y, kurs: o.k, farbe: o.farbe, typ: 'auto', geparkt: true }); }
+function zeichneMensch(m) { figur(ctx, m.x, m.y, m.k, 1, ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#ecf0f1'][m.f % 6], ['#3a2a20', '#1c1c1c', '#c9c9c9', '#8a4b2a', '#d8b25a', '#3a2a20'][m.f % 6]); }
+
 // ---------- Roller ----------
 const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0, aufStrasse: true, strasse: '' };
+function neustart(sd) { weltVerteilen(sd ?? (Date.now() ^ Math.floor(Math.random() * 1e9))); autosStart(); rollerStart(); }
 function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: D.startkurs ?? -2.25, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0 }); }
 const eingabe = { tasten: new Set(), stickX: 0, stickY: 0, stickAn: false };
 const wrap = (w) => { while (w > Math.PI) w -= 2 * Math.PI; while (w < -Math.PI) w += 2 * Math.PI; return w; };
@@ -436,7 +562,11 @@ function kollision(dt = 1 / 60) {
     if (v > .8) { const vk = Math.atan2(R.vy, R.vx); const d = wrap(vk - R.kurs); if (Math.abs(d) < 1.75) R.kurs += d * Math.min(1, dt * 10); }
     else { const l = Math.hypot(wandNx, wandNy) || 1; const wegKurs = Math.atan2(wandNy / l, wandNx / l); const tan1 = wegKurs + Math.PI / 2, tan2 = wegKurs - Math.PI / 2; const ziel = Math.abs(wrap(tan1 - R.kurs)) < Math.abs(wrap(tan2 - R.kurs)) ? tan1 : tan2; const d = wrap(ziel - R.kurs); if (Math.abs(wrap(wegKurs - R.kurs)) > Math.PI / 2) R.kurs += d * Math.min(1, dt * 6); }
   }
-  for (const a of autos) { const dx = R.x - a.x, dy = R.y - a.y, d = Math.hypot(dx, dy); if (d < 1.9) { const nx = dx / (d || 1), ny = dy / (d || 1); R.x = a.x + nx * 1.9; R.y = a.y + ny * 1.9; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } getroffen = true; } }
+  for (const a of autos) { if (a.typ !== 'roller') { if (Math.abs(R.x - a.x) > 3 || Math.abs(R.y - a.y) > 3) continue; const [qx, qy, innen] = rechteckPunkt({ x: a.x, y: a.y, k: a.kurs }, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny); if (!(innen || d < ROLLER_R)) continue;
+      if (innen || d < 1e-6) { const c = Math.cos(a.kurs + Math.PI / 2), s2 = Math.sin(a.kurs + Math.PI / 2); const sg = ((R.x - a.x) * c + (R.y - a.y) * s2) >= 0 ? 1 : -1; nx = c * sg; ny = s2 * sg; d = 0; } else { nx /= d; ny /= d; }
+      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } getroffen = true; continue; }
+    const dx = R.x - a.x, dy = R.y - a.y, d = Math.hypot(dx, dy), rk = 1.0; if (d < rk) { const nx = dx / (d || 1), ny = dy / (d || 1); R.x = a.x + nx * rk; R.y = a.y + ny * rk; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } getroffen = true; } }
+  if (hindernisKollision()) getroffen = true;
   if (getroffen) R.kontaktZeit = performance.now();
   if (getroffen) { if (!R.inKontakt && performance.now() - (R.letzterStoss || 0) > 400) { R.letzterStoss = performance.now(); spiel.kollisionen++; wackeln = Math.min(.6, Math.hypot(R.vx, R.vy) / 14); } R.inKontakt = true; } else R.inKontakt = false;
 }
@@ -454,30 +584,50 @@ function strasseAktualisieren() {
 // ---------- KI-Autos (einfach, auf dem OSM-Straßengraph) ----------
 const autos = []; let nachbarn = [];
 const AUTOFARBEN = ['#c8463c', '#3a6fb5', '#e0c24a', '#e8e4da', '#3e8a5a', '#6b6f78', '#2b2b2f', '#d4793a'];
+// V5 (t941u + Auswahlkarte 01:00 „auch fahrende Autos und Roller“): Fahrzeuge nur auf Kanten im Kern mit freier Breite >= 4,8 m
+// (keine Gassen; werkzeuge/baue_v5.py), auf dem Corso dichter [A]. Spur rechts, Abstand halten, Stopp vor Spieler/Vorderfahrzeug/Hindernis,
+// Wenden in Sackgassen und am Spielfeldrand (Kanten außerhalb fehlen im Netz), Wenden nach 8 s Blockade (nicht wegen des Spielers).
+const VERKEHR = { corso: 7, sonst: 14, rollerAnteil: .35 };  // Anzahl Fahrzeuge [A]
 function autosStart() {
-  const G = D.graph; nachbarn = G.knoten.map(() => []);
-  G.kanten.forEach((e, i) => { let len = 0; for (let k = 0; k < e.p.length - 2; k += 2) len += Math.hypot(e.p[k + 2] - e.p[k], e.p[k + 3] - e.p[k + 1]); e.len = len; if (e.w >= 5) { nachbarn[e.a].push(i); nachbarn[e.b].push(i); } });
-  const kandidaten = G.kanten.map((e, i) => i).filter((i) => G.kanten[i].w >= 5 && G.kanten[i].len > 25);
-  kandidaten.sort((a, b) => { const ea = G.kanten[a], eb = G.kanten[b]; return Math.hypot(ea.p[0] - D.start[0], ea.p[1] - D.start[1]) - Math.hypot(eb.p[0] - D.start[0], eb.p[1] - D.start[1]); });
-  for (let n = 0; n < 12 && n < kandidaten.length; n++) { const ki = kandidaten[n * 3 % kandidaten.length]; autos.push({ e: ki, rueck: n % 2 === 1, t: 5 + n % 7, v: 0, vmax: 6 + hash(n) * 3, farbe: AUTOFARBEN[n % AUTOFARBEN.length], x: 0, y: 0, kurs: 0 }); }
-  for (const a of autos) autoPos(a);
+  const G = D.graph; nachbarn = G.knoten.map(() => []); autos.length = 0;
+  const ok = (i) => (V5.verkehr.length ? V5.verkehr[i] : (G.kanten[i].w >= 5 ? 1 : 0));
+  G.kanten.forEach((e, i) => { let len = 0; for (let k = 0; k < e.p.length - 2; k += 2) len += Math.hypot(e.p[k + 2] - e.p[k], e.p[k + 3] - e.p[k + 1]); e.len = len; e.ok = ok(i); if (e.ok && len > 0.5) { nachbarn[e.a].push(i); nachbarn[e.b].push(i); } });
+  if (spiel.ohneVerkehr) return;
+  const corso = G.kanten.map((e, i) => i).filter((i) => G.kanten[i].ok === 2 && G.kanten[i].len > 8);
+  const rest = G.kanten.map((e, i) => i).filter((i) => G.kanten[i].ok === 1 && G.kanten[i].len > 15);
+  const neu = (ki, corsoFz) => { const roller = zufall() < VERKEHR.rollerAnteil; const e = G.kanten[ki];
+    autos.push({ e: ki, rueck: zufall() < .5, t: zufall() * e.len, v: 0, vmax: roller ? 7 + zufall() * 3 : (corsoFz ? 5 + zufall() * 2 : 6 + zufall() * 3), typ: roller ? 'roller' : 'auto', farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], x: 0, y: 0, kurs: 0, blockSeit: 0, corso: corsoFz }); };
+  for (let n = 0; n < VERKEHR.corso && corso.length; n++) neu(corso[Math.floor(zufall() * corso.length)], true);
+  for (let n = 0; n < VERKEHR.sonst && rest.length; n++) neu(rest[Math.floor(zufall() * rest.length)], false);
+  for (const a of autos) { autoPos(a); a.kurs = a.kursZiel; }
+  // keine zwei Fahrzeuge übereinander beim Start
+  for (let i = autos.length - 1; i >= 0; i--) for (let j = 0; j < i; j++) if (Math.hypot(autos[i].x - autos[j].x, autos[i].y - autos[j].y) < 6) { autos.splice(i, 1); break; }
 }
 function autoPos(a) {
   const e = D.graph.kanten[a.e]; const p = e.p; let s = a.rueck ? e.len - a.t : a.t;
-  for (let k = 0; k < p.length - 2; k += 2) { const l = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); if (s <= l || k === p.length - 4) { const f = l ? Math.min(1, s / l) : 0; let dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1]; if (a.rueck) { dx = -dx; dy = -dy; } const kurs = Math.atan2(dy, dx); const versatz = Math.min(1.4, e.w / 4);
-      a.x = p[k] + (p[k + 2] - p[k]) * f - Math.sin(kurs) * -versatz; a.y = p[k + 1] + (p[k + 3] - p[k + 1]) * f + Math.cos(kurs) * -versatz;
+  for (let k = 0; k < p.length - 2; k += 2) { const l = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); if (s <= l || k === p.length - 4) { const f = l ? Math.min(1, s / l) : 0; let dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1]; if (a.rueck) { dx = -dx; dy = -dy; } const kurs = Math.atan2(dy, dx); const versatz = V5.verkehr[a.e] === 2 ? (a.vs ?? .3) : Math.min(1.4, e.w / 4) * (a.typ === 'roller' ? 1.25 : 1); // Corso einspurig: mittig, nur beim Begegnen rechts [A]
+      a.x = p[k] + (p[k + 2] - p[k]) * f - Math.sin(kurs) * -versatz; a.y = p[k + 1] + (p[k + 3] - p[k + 1]) * f + Math.cos(kurs) * -versatz; a.kursZiel = kurs;
       let dk = kurs - a.kurs; while (dk > Math.PI) dk -= 2 * Math.PI; while (dk < -Math.PI) dk += 2 * Math.PI; a.kurs += dk * .25; return; } s -= l; }
 }
 function autosBewegen(dt) {
   const G = D.graph;
   for (const a of autos) {
-    const vorneX = a.x + Math.cos(a.kurs) * 4.5, vorneY = a.y + Math.sin(a.kurs) * 4.5;
-    let blockiert = Math.hypot(R.x - vorneX, R.y - vorneY) < 3.2;
-    for (const b of autos) if (b !== a && Math.hypot(b.x - vorneX, b.y - vorneY) < 2.6) blockiert = true;
-    a.v += ((blockiert ? 0 : a.vmax) - a.v) * Math.min(1, dt * (blockiert ? 6 : 1.2));
+    const vor = a.typ === 'roller' ? 2.6 : 4.0, vorneX = a.x + Math.cos(a.kurs) * vor, vorneY = a.y + Math.sin(a.kurs) * vor;
+    const spieler = Math.hypot(R.x - vorneX, R.y - vorneY) < 3.0 || Math.hypot(R.x - (a.x + Math.cos(a.kurs) * vor * 2), R.y - (a.y + Math.sin(a.kurs) * vor * 2)) < 2.4 && Math.abs(wrap(a.kurs - Math.atan2(R.y - a.y, R.x - a.x))) < .5;
+    let blockiert = spieler;
+    for (const b of autos) if (b !== a && Math.hypot(b.x - vorneX, b.y - vorneY) < (b.typ === 'roller' ? 1.8 : 2.6) && Math.abs(wrap(b.kurs - a.kurs)) < 2.2) blockiert = true;
+    for (const i of ausGitter(gitterPark, vorneX - 2, vorneY - 2, vorneX + 2, vorneY + 2)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, vorneX, vorneY, 1.95, .85); if (innen || Math.hypot(qx - vorneX, qy - vorneY) < .9) blockiert = true; }
+    // Corso (t947u, OSM ohne oneway): eine Spur. Gegenverkehr in < 18 m: beide rechts ran und langsam; zu eng -> das Fahrzeug mit höherer Nummer wartet [A]
+    let ausweichen = false;
+    if (V5.verkehr[a.e] === 2) for (const b of autos) { if (b === a) continue; const dx = b.x - a.x, dy = b.y - a.y, vorn = dx * Math.cos(a.kurs) + dy * Math.sin(a.kurs); if (vorn > 0 && vorn < 18 && Math.abs(wrap(b.kurs - a.kurs)) > 2.2 && Math.abs(-dx * Math.sin(a.kurs) + dy * Math.cos(a.kurs)) < 4) { ausweichen = true; if (vorn < 7 && Math.abs(-dx * Math.sin(a.kurs) + dy * Math.cos(a.kurs)) < (a.typ === 'roller' || b.typ === 'roller' ? 1.3 : 1.9) && autos.indexOf(a) > autos.indexOf(b)) blockiert = true; } }
+    a.vs = (a.vs ?? .3) + ((ausweichen ? 1.05 : .3) - (a.vs ?? .3)) * Math.min(1, dt * 2.5);
+    a.v += ((blockiert ? 0 : ausweichen ? Math.min(a.vmax, 2.5) : a.vmax) - a.v) * Math.min(1, dt * (blockiert ? 6 : 1.2));
+    if (blockiert && !spieler) { a.blockSeit += dt; if (a.blockSeit > 8) { a.rueck = !a.rueck; a.t = Math.max(0, G.kanten[a.e].len - a.t); a.blockSeit = 0; spiel.verkehrWenden = (spiel.verkehrWenden || 0) + 1; } } else if (!blockiert) a.blockSeit = 0;
     a.t += a.v * dt; const e = G.kanten[a.e];
     if (a.t >= e.len) { const knoten = a.rueck ? e.a : e.b; let opts = nachbarn[knoten].filter((i) => i !== a.e); if (!opts.length) opts = [a.e];
-      const ni = opts[Math.floor(Math.random() * opts.length)]; const ne = G.kanten[ni]; a.e = ni; a.rueck = ne.b === knoten && ne.a !== knoten; a.t = 0; }
+      // Corso-Fahrzeuge bleiben bevorzugt auf dem Corso (Dichte) [A]
+      let wahl = opts; if (a.corso) { const c = opts.filter((i) => G.kanten[i].ok === 2); if (c.length && Math.random() < .85) wahl = c; }
+      const ni = wahl[Math.floor(Math.random() * wahl.length)]; const ne = G.kanten[ni]; a.e = ni; a.rueck = ne.b === knoten && ne.a !== knoten; a.t = 0; }
     autoPos(a);
   }
 }
@@ -488,13 +638,15 @@ function groesse() {
   dpr = Math.min(window.devicePixelRatio || 1, 2.5); vw = window.innerWidth; vh = window.innerHeight;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
   const basis = Math.min(vw, vh) / KAMERA_SICHT_M;
-  const neu = Math.min(12, Math.max(4, Math.round(basis * dpr)));
+  const neu = Math.min(12, Math.max(4, Math.round(basis * dpr * 1.1))); // V5: Kacheln etwas feiner wegen Nah-Zoom
   if (neu !== kachelSkala) { kachelSkala = neu; kacheln.clear(); }
 }
+const ZOOM = { stand: 1.35, vmax: 0.66 };  // V5b: Roller kleiner (t946u) -> im Stand näher [A]
 function zoomBasis() { return Math.min(vw, vh) / KAMERA_SICHT_M; }
 function zeichne(dt) {
   const v = Math.hypot(R.vx, R.vy);
-  const zSoll = zoomBasis() * (1 - Math.min(.3, v / 45)); // bei Tempo etwas mehr Übersicht
+  // V5 (t940u): dynamischer Zoom, im Stand näher (×1,20), bei Höchsttempo weiter weg (×0,64), weich (Smoothstep, Kamera 1,5/s) [A]
+  const zf = Math.min(1, v / VMAX_STRASSE), zSoll = zoomBasis() * (ZOOM.stand + (ZOOM.vmax - ZOOM.stand) * zf * zf * (3 - 2 * zf)); spiel.zoomFaktor = kam.z / zoomBasis();
   kam.z += (zSoll - kam.z) * Math.min(1, dt * 1.5);
   const vorX = R.x + R.vx * 1.1, vorY = R.y + R.vy * 1.1 + (document.body.classList.contains('touch') ? 0.08 * vh / kam.z : 0);
   kam.x += (vorX - kam.x) * Math.min(1, dt * 4); kam.y += (vorY - kam.y) * Math.min(1, dt * 4);
@@ -519,22 +671,34 @@ function zeichne(dt) {
   for (const o of (D.orte || [])) { const X = (o.c[0] - ox) * kam.z, Y = (o.c[1] - oy) * kam.z; if (X < -60 || X > vw + 60 || Y < -60 || Y > vh + 20) continue; zeichneOrt(o, X, Y); }
   // Fahrzeuge über den Namensschildern, damit der Roller nie verdeckt wird
   ctx.setTransform(z, 0, 0, z, -ox * z, -oy * z);
+  for (const i of ausGitter(gitterPark, ox - 3, oy - 3, ox + cv.width / z + 3, oy + cv.height / z + 3)) zeichneParker(parker[i]);
+  for (const m of menschen) if (m.x > ox - 1 && m.x < ox + cv.width / z + 1 && m.y > oy - 1 && m.y < oy + cv.height / z + 1) zeichneMensch(m);
   for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) zeichneAuto(a);
   zeichneRoller();
 }
 function zeichneAuto(a) {
   ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.kurs);
-  ctx.fillStyle = 'rgba(15,10,8,.45)'; ctx.fillRect(-1.95, -0.75, 4.1, 1.85);
-  ctx.fillStyle = a.farbe; ctx.strokeStyle = '#141214'; ctx.lineWidth = .12; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-2.05, -.88, 4.1, 1.76, .45) : ctx.rect(-2.05, -.88, 4.1, 1.76); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#25303a'; ctx.fillRect(.45, -.72, .7, 1.44); ctx.fillRect(-1.55, -.68, .45, 1.36);
-  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(-1.05, -.62, 1.45, 1.24);
-  ctx.fillStyle = '#fff6c0'; ctx.fillRect(1.9, -.75, .15, .35); ctx.fillRect(1.9, .4, .15, .35);
+  if (a.typ === 'roller') { // KI-Roller (generisch)
+    ctx.fillStyle = 'rgba(15,10,8,.4)'; ctx.beginPath(); ctx.ellipse(.15, .2, .95, .38, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-.95, -.11, .45, .22); ctx.fillRect(.7, -.1, .4, .2);
+    ctx.fillStyle = a.farbe; ctx.strokeStyle = '#141214'; ctx.lineWidth = .07; ctx.beginPath(); ctx.ellipse(0, 0, .9, .3, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = .09; ctx.beginPath(); ctx.moveTo(.62, -.4); ctx.lineTo(.62, .4); ctx.stroke();
+    ctx.fillStyle = '#4a4f5a'; ctx.beginPath(); ctx.ellipse(-.2, 0, .3, .26, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#2b2b2f'; ctx.beginPath(); ctx.arc(-.1, 0, .17, 0, 7); ctx.fill();
+    ctx.restore(); return; }
+  // V5b (t946u): Kleinwagen 3,9 x 1,7 m [A], Spiegel 1,9 m
+  ctx.fillStyle = 'rgba(15,10,8,.45)'; ctx.fillRect(-1.8, -0.7, 3.95, 1.8);
+  ctx.fillStyle = a.farbe; ctx.strokeStyle = '#141214'; ctx.lineWidth = .12; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-1.95, -.85, 3.9, 1.7, .45) : ctx.rect(-1.95, -.85, 3.9, 1.7); ctx.fill(); ctx.stroke();
+  ctx.fillRect(.55, -.98, .16, .14); ctx.fillRect(.55, .84, .16, .14);
+  ctx.fillStyle = '#25303a'; ctx.fillRect(.4, -.7, .68, 1.4); ctx.fillRect(-1.48, -.66, .44, 1.32);
+  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(-1.0, -.6, 1.4, 1.2);
+  if (!a.geparkt) { ctx.fillStyle = '#fff6c0'; ctx.fillRect(1.8, -.72, .15, .34); ctx.fillRect(1.8, .38, .15, .34); }
   ctx.restore();
 }
 function zeichneRoller() {
-  ctx.save(); if (ton.aufheulen) { const z = performance.now() / 1000; ctx.fillStyle = 'rgba(200,196,188,.45)'; for (let i = 0; i < 4; i++) { const ph = (z * 2.5 + i / 4) % 1, ax = R.x - Math.cos(R.kurs) * (2.3 + ph * 2.2), ay = R.y - Math.sin(R.kurs) * (2.3 + ph * 2.2); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(ax, ay, .3 + ph * .9, 0, 7); ctx.fill(); } ctx.globalAlpha = 1; }
-  ctx.translate(R.x + (ton.aufheulen ? (Math.random() - .5) * .08 : 0), R.y + (ton.aufheulen ? (Math.random() - .5) * .08 : 0)); ctx.rotate(R.kurs); ctx.scale(ROLLER_GRAFIK, ROLLER_GRAFIK);
-  ctx.strokeStyle = 'rgba(255,248,220,' + (.55 + .3 * Math.sin(performance.now() / 180)).toFixed(2) + ')'; ctx.lineWidth = .12; ctx.beginPath(); ctx.arc(0, 0, 1.45, 0, 7); ctx.stroke();
+  ctx.save(); if (ton.aufheulen) { const z = performance.now() / 1000; ctx.fillStyle = 'rgba(200,196,188,.45)'; for (let i = 0; i < 4; i++) { const ph = (z * 2.5 + i / 4) % 1, ax = R.x - Math.cos(R.kurs) * (1.2 + ph * 1.6), ay = R.y - Math.sin(R.kurs) * (1.2 + ph * 1.6); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(ax, ay, .3 + ph * .9, 0, 7); ctx.fill(); } ctx.globalAlpha = 1; }
+  ctx.translate(R.x + (ton.aufheulen ? (Math.random() - .5) * .08 : 0), R.y + (ton.aufheulen ? (Math.random() - .5) * .08 : 0)); ctx.rotate(R.kurs);
+  ctx.strokeStyle = 'rgba(255,248,220,' + (.55 + .3 * Math.sin(performance.now() / 180)).toFixed(2) + ')'; ctx.lineWidth = .16; ctx.beginPath(); ctx.arc(0, 0, 2.1, 0, 7); ctx.stroke(); // Ring bleibt groß (Auffindbarkeit)
+  ctx.scale(ROLLER_GRAFIK, ROLLER_GRAFIK);
   ctx.fillStyle = 'rgba(15,10,8,.45)'; ctx.beginPath(); ctx.ellipse(.25, .35, 1.05, .45, 0, 0, 7); ctx.fill();
   ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-1.05, -.13, .5, .26);                                              // Hinterrad
   const dl = R.delta;                                                                                            // V3: Lenkwinkel sichtbar
@@ -551,7 +715,7 @@ function zeichneRoller() {
 
 // ---------- Eingabe ----------
 const TASTEN = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'brake' };
-window.addEventListener('keydown', (e) => { const t = TASTEN[e.code]; if (t) { eingabe.tasten.add(t); e.preventDefault(); } if (e.code === 'KeyR') rollerStart(); if (e.code === 'KeyM') $('mini').style.display = $('mini').style.display === 'none' ? '' : 'none'; });
+window.addEventListener('keydown', (e) => { const t = TASTEN[e.code]; if (t) { eingabe.tasten.add(t); e.preventDefault(); } if (e.code === 'KeyR') neustart(); if (e.code === 'KeyM') $('mini').style.display = $('mini').style.display === 'none' ? '' : 'none'; });
 window.addEventListener('keyup', (e) => { const t = TASTEN[e.code]; if (t) eingabe.tasten.delete(t); });
 window.addEventListener('blur', () => { eingabe.tasten.clear(); eingabe.stickAn = false; eingabe.stickX = eingabe.stickY = 0; });
 function touchAn() { document.body.classList.add('touch'); }
@@ -571,7 +735,7 @@ window.addEventListener('touchstart', touchAn, { passive: true, once: true });
   const ende = (e) => { if (e.pointerId !== id) return; id = null; kn.style.transform = ''; eingabe.stickX = eingabe.stickY = 0; eingabe.stickAn = false; basis.classList.remove('an'); basis.style.left = basis.style.top = basis.style.bottom = basis.style.right = ''; };
   zone.addEventListener('pointerup', ende); zone.addEventListener('pointercancel', ende); zone.addEventListener('lostpointercapture', ende);
 })();
-$('neustart').addEventListener('click', () => rollerStart());
+$('neustart').addEventListener('click', () => neustart());
 ['gesturestart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
 
@@ -632,6 +796,7 @@ const leser = document.createElement('canvas'); leser.width = leser.height = 1; 
 spiel.pixelWelt = (x, y) => { const km = kachelM(); const tx = Math.floor(x / km), ty = Math.floor(y / km); const c = kachelSofort(tx, ty); const px = Math.floor((x - tx * km) * kachelSkala), py = Math.floor((y - ty * km) * kachelSkala); leserCtx.clearRect(0, 0, 1, 1); leserCtx.drawImage(c, px, py, 1, 1, 0, 0, 1, 1); return Array.from(leserCtx.getImageData(0, 0, 1, 1).data.slice(0, 3)); };
 spiel.bildschirmPos = () => { const z = kam.z; return [(R.x - kam.x) * z + vw / 2, (R.y - kam.y) * z + vh / 2, vw, vh]; };
 spiel.daten = () => D;
+spiel.v5 = () => V5; spiel.neustart = (sd) => neustart(sd); spiel.imKern = (x, y) => imKern(x, y);
 spiel.autos = autos;
 spiel.kamera = kam;
 spiel.inGebaeude = (x, y) => { for (const i of ausGitter(gitterGeb, x, y, x, y)) if (punktInPoly(x, y, geb[i].p) && !inPassage(x, y)) return geb[i].i; return 0; };
@@ -639,7 +804,9 @@ async function start() {
   try {
     spiel.zeigFps = /fps|debug/.test(location.search);
     D = window.SAMBUCA_DATEN; if (!D) { const r = await fetch('daten/sambuca.json'); D = await r.json(); }
-    vorbereiten(); groesse(); rollerStart(); autosStart(); miniVorbereiten();
+    vorbereiten(); groesse();
+    const qs = new URLSearchParams(location.search); spiel.ohneVerkehr = qs.get('verkehr') === '0';
+    neustart(qs.has('seed') ? +qs.get('seed') : undefined); miniVorbereiten();
     kam.x = R.x; kam.y = R.y; kam.z = zoomBasis();
     window.addEventListener('resize', groesse);
     spiel.datenMs = Math.round(performance.now() - T0);
