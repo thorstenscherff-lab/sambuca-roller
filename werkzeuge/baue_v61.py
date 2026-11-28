@@ -254,6 +254,49 @@ for q, info in zip([q for q in ERG['poi'] if im_kern(*p(q['lat'], q['lon']))], p
                 if gew_m > 0 and dmin > 2.6: continue  # Gruppe bleibt geschlossen
                 menschen.append(dict(c=[round(mx, 2), round(my, 2)], k=round(math.atan2(y - my, x - mx) + (h('mk', q['id'], gew_m) - .5) * 1.4, 2), f=int(h('mf', q['id'], gew_m) * 6)))
                 info['menschen'] += 1; gew_m += 1
+# V6.1 Korr. 16:16: Platzpersonen. Mit den Lokal-Gruppen allein blieben 7 Personen (V6: 23). Zusätzlich stehen einzelne Personen FREI auf Plätzen
+# (OSM place/pedestrian-Flächen) und Fußgängerflächen [A]. Regeln: >= 2,6 m von jedem Haus (Roller 1,2 m passt mit >= 1,4 m Luft beidseitig vorbei),
+# >= b/2 + 2,0 m von jeder Fahrstraßen-Mittellinie (nie Fahrbahn, nie Parkstreifen), >= 4,5 m Luft zu jedem möglichen Parkplatz und POI-Auto,
+# >= 6 m vom Madrice-Korridor, >= 4 m vom Spielfeldrand, >= 3,8 m von jeder anderen Person (nie eine Tasche, Lücke > 3,0 m), nie auf einem Dach.
+# Reihenfolge reihum je Platz, damit nicht ein Platz alles bekommt; höchstens 4 je Fläche. Alles deterministisch (h()).
+ZIEL_PERSONEN = 24
+def platz_ok(mx, my):
+    if in_geb(mx, my, 2.6) or not im_kern(mx, my, 4) or auf_korridor(mx, my, 6.0): return False
+    P = Point(mx, my)
+    if any(_FB[i][0].distance(P) < _FB[i][1] + 2.0 for i in _FB_IDX.query(P.buffer(14))): return False
+    if nah_parkplatz(mx, my): return False
+    if any(rect_luecke(o['c'][0], o['c'][1], o['k'], mx, my) - 0.7 < PERS_LUFT for o in poi_autos): return False
+    if any(math.hypot(mx - o['c'][0], my - o['c'][1]) < 3.8 for o in menschen): return False
+    return True
+flaechen_p = [(i, pl) for i, pl in enumerate(PLAETZE) if pl.area > 40 and any(im_kern(*pl.representative_point().coords[0]) for _ in (0,)) or (pl.area > 40 and pl.intersects(kern))]
+PLATZ_ZAEHL = {}
+kand_je = {}
+for i, pl in flaechen_p:
+    x0, y0, x1, y1 = pl.bounds; lst = []
+    gx = x0
+    while gx < x1:
+        gy = y0
+        while gy < y1:
+            mx, my = gx + h('px', i, int(gx), int(gy)) * 1.0, gy + h('py', i, int(gx), int(gy)) * 1.0
+            if pl.contains(Point(mx, my)): lst.append((h('po', i, int(gx), int(gy)), mx, my))
+            gy += 2.0
+        gx += 2.0
+    lst.sort(); kand_je[i] = lst
+runde = 0
+while len(menschen) < ZIEL_PERSONEN and runde < 8:
+    neu = 0
+    for i, pl in flaechen_p:
+        if len(menschen) >= ZIEL_PERSONEN: break
+        if PLATZ_ZAEHL.get(i, 0) >= 4: continue
+        while kand_je[i]:
+            _, mx, my = kand_je[i].pop(0)
+            if not platz_ok(mx, my): continue
+            nx_, ny_ = pl.representative_point().coords[0]
+            menschen.append(dict(c=[round(mx, 2), round(my, 2)], k=round(h('pk', i, int(mx), int(my)) * 6.283 - 3.1416, 2), f=int(h('pf2', i, int(mx), int(my)) * 6)))
+            PLATZ_ZAEHL[i] = PLATZ_ZAEHL.get(i, 0) + 1; neu += 1; break
+    runde += 1
+    if not neu: break
+print('Platzpersonen: %d auf %d Flächen (%s), Personen gesamt %d' % (sum(PLATZ_ZAEHL.values()), len(PLATZ_ZAEHL), dict(PLATZ_ZAEHL), len(menschen)))
 # Slots für zufällige Autos (ohne die von POI-Autos belegten); Dichte je Straße [A]: Corso 1 je 25 m, sonst 1 je 140 m
 slots_frei = [[r1(s['x']), r1(s['y']), round(s['k'], 3), 1 if s['corso'] else 0] for s in SLOTS if not s.get('belegt') and all(rect_luecke(s['x'], s['y'], s['k'], o['c'][0], o['c'][1]) - 0.7 >= PERS_LUFT for o in menschen)]
 # ---------- V6.1 Korr. 13:49: Kollisionsumrisse an echten Durchgängen (tunnel=building_passage) [A] ----------
