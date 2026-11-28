@@ -1,9 +1,9 @@
 // Echte Fahrt (Playwright, Touch-Handyprofil, Autopilot über den Spielstick, ohne Parker) entlang einer Kantenfolge des Straßengraphs. Ausgabe: erreicht, Zeit, Randkontakte, min. Tempo.
-// Aufruf: node fahrt_route_v61.js <URL> <ersatzroute.json> <Schlüssel> <Ausgabe.json>
+// Aufruf: [SEED=n] node fahrt_route_v61.js <URL> <ersatzroute.json> <Schlüssel> <Ausgabe.json>  (V6.1 Korr. 13:49: Seed wählbar, Parker je Seed)
 const { chromium } = require('playwright'); const fs = require('fs');
 const [URL, ROUTE, KEY, OUT] = process.argv.slice(2); const kanten = JSON.parse(fs.readFileSync(ROUTE))[KEY].kanten;
 (async () => { const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2.5, hasTouch: true, isMobile: true })).newPage();
-  await p.goto(URL + (URL.includes('?') ? '&' : '?') + 'seed=1&verkehr=0', { waitUntil: 'load' }); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit);
+  await p.goto(URL + (URL.includes('?') ? '&' : '?') + 'seed=' + (process.env.SEED || 1) + '&verkehr=0', { waitUntil: 'load' }); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit);
   const r = await p.evaluate(async (kanten) => { const S = window.__spiel, R = S.roller, D = S.daten(), KA = D.graph.kanten, KN = D.graph.knoten;
     const nk = (i) => { const k = KN[i]; return Array.isArray(k) ? k : [k.x, k.y]; }; let pf = [], cur = null;
     for (const ei of kanten) { const e = KA[ei], P = []; for (let k = 0; k < e.p.length; k += 2) P.push([e.p[k], e.p[k + 1]]); const d0 = cur ? Math.hypot(P[0][0] - cur[0], P[0][1] - cur[1]) : 0, d1 = cur ? Math.hypot(P[P.length - 1][0] - cur[0], P[P.length - 1][1] - cur[1]) : 1; if (cur && d1 < d0) P.reverse(); if (!cur) { const a = nk(e.a), b2 = nk(e.b), s = D.start; if (Math.hypot(P[0][0] - s[0], P[0][1] - s[1]) > Math.hypot(P[P.length - 1][0] - s[0], P[P.length - 1][1] - s[1])) P.reverse(); } pf = pf.concat(P); cur = P[P.length - 1]; }
