@@ -228,11 +228,18 @@ function zeichneParzellen(g, b, s, ox, oy) {
       const pal2 = q.t === 1 ? DACH.terraZ : DACH.tonZ, rinne = q.t === 1 ? DACH.terraRinne : DACH.tonRinne;
       const pfade = pal2.map(() => new Path2D()), pfR = new Path2D(), pfS = new Path2D(), pfH = new Path2D(), pfW = new Path2D();
       const teil = .26 * s, zl = .48 * s, kb = .24 * s; let col = 0; const pfD = new Path2D();
+      // V6.1 (Ruckeln): nur Ziegel zeichnen, die in diese Kachel fallen (Sichtfenster der Kachel im gedrehten Dachrahmen, mit Rand). Gleiche Schleifen, gleiche Zähler,
+      // dieselben Zufallswerte je Ziegel: das Ergebnis in der Kachel ist pixelgleich, aber große Dächer kosten nicht mehr jede Kachel das ganze Dach (Kachelbau 5-6x schneller).
+      const tcx = (R0.cx - ox) * s, tcy = (R0.cy - oy) * s; let lx0 = 1e9, lx1 = -1e9, ly0 = 1e9, ly1 = -1e9;
+      for (const [px, py] of [[0, 0], [KACHEL_PX, 0], [KACHEL_PX, KACHEL_PX], [0, KACHEL_PX]]) { const u0 = (px - tcx) * ca + (py - tcy) * sa, v0 = -(px - tcx) * sa + (py - tcy) * ca; lx0 = Math.min(lx0, u0); lx1 = Math.max(lx1, u0); ly0 = Math.min(ly0, v0); ly1 = Math.max(ly1, v0); }
+      const pad = zl * 2 + 6; lx0 -= pad; lx1 += pad; ly0 -= pad; ly1 += pad;
       for (let x = X0; x < X1; x += teil, col++) {
+        if (x > lx1 || x + teil < lx0) continue;
         const deck = col % 2 === 1; const off = hash(hid * 7 + col) * zl; let k = 0;
         if (!deck) { pfR.rect(x, Y0, teil + .5, Y1 - Y0); continue; }
         const xm = x + teil / 2;
         for (let y = Y0 - off; y < Y1; y += zl, k++) {
+          if (y + zl < ly0 || y > ly1) continue;
           const u = hash(hid * 977 + col * 131 + k), unten = (q.f === 1 ? q.s > 0 : y + zl / 2 >= ym); // Traufseite: Ziegel wird dort breiter (konisch)
           const w = u < .10 ? pfW : pfade[Math.floor(u * 997) % pfade.length];
           const bo = unten ? kb * .78 : kb, bu = unten ? kb : kb * .78, y2 = y + zl + .03 * s; // leichte Überlappung
@@ -899,6 +906,8 @@ function schleife(t) {
 spiel.stick = (x, y) => { eingabe.stickX = x; eingabe.stickY = y; eingabe.stickAn = x !== 0 || y !== 0; }; // nur für den Selbsttest (Autopilot)
 spiel.setzePose = (x, y, kurs) => { Object.assign(R, { x, y, kurs: kurs ?? R.kurs, vx: 0, vy: 0 }); kam.x = x; kam.y = y; };
 const leser = document.createElement('canvas'); leser.width = leser.height = 1; const leserCtx = leser.getContext('2d', { willReadFrequently: true });
+spiel.kachelHash = (tx, ty) => { const c = kachelSofort(tx, ty), d = c.getContext('2d').getImageData(0, 0, KACHEL_PX, KACHEL_PX).data; let x = 2166136261; for (let i = 0; i < d.length; i++) { x ^= d[i]; x = Math.imul(x, 16777619) >>> 0; } return x; }; // Testhaken: Prüfsumme einer Kachel
+spiel.kachelPNG = (tx, ty) => kachelSofort(tx, ty).toDataURL('image/png');
 spiel.pixelWelt = (x, y) => { const km = kachelM(); const tx = Math.floor(x / km), ty = Math.floor(y / km); const c = kachelSofort(tx, ty); const px = Math.floor((x - tx * km) * kachelSkala), py = Math.floor((y - ty * km) * kachelSkala); leserCtx.clearRect(0, 0, 1, 1); leserCtx.drawImage(c, px, py, 1, 1, 0, 0, 1, 1); return Array.from(leserCtx.getImageData(0, 0, 1, 1).data.slice(0, 3)); };
 spiel.bildschirmPos = () => { const z = kam.z; return [(R.x - kam.x) * z + vw / 2, (R.y - kam.y) * z + vh / 2, vw, vh]; };
 spiel.daten = () => D;
