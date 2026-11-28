@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const fs = require('fs');
 const BASIS = process.argv[2] || 'http://127.0.0.1:8770/'; const OUT = process.argv[3] || '/tmp/befahrbarkeit.json'; const NS = +(process.argv[4] || 200);
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage(); const fehler = []; p.on('pageerror', (e) => fehler.push(String(e)));
-  await p.goto(BASIS + '?verkehr=0&seed=1', { waitUntil: 'load' }); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit, null, { timeout: 30000 });
+  await p.goto(BASIS + (BASIS.includes('?') ? '&' : '?') + 'verkehr=0&seed=1', { waitUntil: 'load' }); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit, null, { timeout: 30000 });
   const stat = await p.evaluate(() => {
     const S = window.__spiel, D = S.daten(), K = D.graph.kanten; const T = window.__T = { kanten: [], punkte: 0 };
     K.forEach((e, ei) => {

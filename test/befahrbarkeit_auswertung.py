@@ -42,7 +42,8 @@ for (ei, typ, _), a in agg.items():
     g = geo[ei]; i0, i1 = a['i0'], a['i1']; mid = (i0 + i1) // 2; x, y = g['pt'][mid]; la, lo = lonlat(x, y)
     w = wid[ei]
     stellen.append(dict(kante=ei, weg_id=w[0], name=w[1] or '(ohne Namen)', klasse=w[2], x=x, y=y, lat=round(la, 7), lon=round(lo, 7), von_m=i0, bis_m=i1 + 1, laenge_m=i1 - i0 + 1, ursache=typ, seeds_betroffen=a['seeds'], breite_m=g['w']))
-kat = lambda s: 'gewollt_gasse' if s['ursache'] == 'gasse' else 'gewollt_rand' if s['ursache'] == 'rand_sackgasse' else 'gewollt_ende_haus' if s['ursache'] == 'geb_ende' else 'fehler'
+VAR = lade(datei).get('rand_variante', '')   # K: Kern bleibt, abgeschnittene Straßen enden am Rand (gewollt, Wenden getestet in rand_wenden_v61.js)
+kat = lambda s: 'randende_K' if (s['ursache'] == 'rand_trennt' and VAR == 'K') else 'gewollt_gasse' if s['ursache'] == 'gasse' else 'gewollt_rand' if s['ursache'] == 'rand_sackgasse' else 'gewollt_ende_haus' if s['ursache'] == 'geb_ende' else 'fehler'
 for s in stellen: s['kategorie'] = kat(s)
 stellen.sort(key=lambda s: (s['kategorie'], -s['seeds_betroffen'], s['weg_id']))
 # Vegetation / Szene / Deko
@@ -56,6 +57,7 @@ fehler = [s for s in stellen if s['kategorie'] == 'fehler']
 zus = dict(basis=R['basis'], seeds=NSEED, kanten_im_feld=R['stat']['inFeld'], laenge_im_feld_m=R['stat']['laenge'], stichpunkte=R['stat']['samples'], spuren=5,
            konsistenz_echte_kollision=R['kons'], seitenfehler=R['fehler'],
            fehler_stellen=len(fehler), fehler_stellen_nach_ursache=dict(collections.Counter(s['ursache'] for s in fehler)),
+           randende_K_stellen=len([s for s in stellen if s['kategorie'] == 'randende_K']), variante=VAR,
            gewollt_gasse_stellen=len([s for s in stellen if s['kategorie'] == 'gewollt_gasse']),
            gewollt_ende_haus_stellen=len([s for s in stellen if s['kategorie'] == 'gewollt_ende_haus']),
            gewollt_rand_sackgasse_stellen=len([s for s in stellen if s['kategorie'] == 'gewollt_rand']),

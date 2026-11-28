@@ -179,6 +179,7 @@ function zeichneKachel(tx, ty) {
     g.beginPath(); pfad(g, kern, s, ox, oy); g.closePath(); g.strokeStyle = 'rgba(31,28,30,.55)'; g.lineWidth = .9 * s; g.stroke();
     g.setLineDash([1.6 * s, 1.2 * s]); g.strokeStyle = '#f2e6c4'; g.lineWidth = .45 * s; g.stroke(); g.setLineDash([]);
   }
+  for (const q of (V5.rand_sperren || [])) if (q[0] > ox - 8 && q[0] < ox + km + 8 && q[1] > oy - 8 && q[1] < oy + km + 8) zeichneSperre(g, q, s, ox, oy);
   return c;
 }
 // V3: Dachstil nach Design v4.5 (Palette, Tusche-Konturen, Zweiton-Schattierung, Firstlinien, Hohlziegel-Reihen, Wassertanks),
@@ -338,6 +339,15 @@ function zeichneDach(g, b, s, ox, oy) {
   else { g.strokeStyle = 'rgba(42,30,22,.8)'; g.lineWidth = Math.max(1, .16 * s); g.stroke(); }
   if (b.m === 2) { const area = (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]); if (area > 40 && h0 > .35) { const tx = (R0.cx + Math.cos(b.a) * R0.x1 * .45 - ox) * s, ty = (R0.cy + Math.sin(b.a) * R0.x1 * .45 - oy) * s; g.fillStyle = 'rgba(20,14,10,.35)'; g.beginPath(); g.arc(tx + .25 * s, ty + .3 * s, .62 * s, 0, 7); g.fill(); g.fillStyle = h0 > .7 ? '#9fc4d6' : '#ecebe4'; g.beginPath(); g.arc(tx, ty, .6 * s, 0, 7); g.fill(); g.strokeStyle = '#555'; g.lineWidth = 1; g.stroke(); }
     if (area > 70 && h0 < .6) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s; g.strokeStyle = '#3a3a3a'; g.lineWidth = Math.max(1, .08 * s); g.beginPath(); g.moveTo(ax - .8 * s, ay); g.lineTo(ax + .8 * s, ay); g.moveTo(ax, ay - .5 * s); g.lineTo(ax, ay + .5 * s); g.stroke(); } }
+}
+// V6.1 (Variante K): rot-weiße Schranke quer zur Straße dort, wo der Spielfeldrand eine Straße abschneidet (keine Schrift, kein Wappen, reine Zeichnung)
+function zeichneSperre(g, [x, y, a, w], s, ox, oy) {
+  g.save(); g.translate((x - ox) * s, (y - oy) * s); g.rotate(a); const h = w / 2 + .9, n = Math.ceil(2 * h / .6), d = .5 * s;
+  g.fillStyle = 'rgba(20,14,10,.35)'; g.fillRect(-.1 * s, (-h + .25) * s, d + .25 * s, 2 * h * s);
+  for (let i = 0; i < n; i++) { const y0 = -h + i * .6, l = Math.min(.6, h - y0); g.fillStyle = i % 2 ? '#f2ece0' : '#bf3a2c'; g.fillRect(-d / 2, y0 * s, d, l * s); }
+  g.strokeStyle = '#2a2420'; g.lineWidth = Math.max(1, .06 * s); g.strokeRect(-d / 2, -h * s, d, 2 * h * s);
+  for (const e of [-h, h]) { g.fillStyle = '#4a4540'; g.beginPath(); g.arc(0, e * s, .32 * s, 0, 7); g.fill(); g.stroke(); }
+  g.restore();
 }
 function kuppel(g, [x, y, r], s, ox, oy) {
   const X = (x - ox) * s, Y = (y - oy) * s, R = r * s;

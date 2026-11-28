@@ -44,7 +44,7 @@ if True:
     kern = Polygon(kern.exterior) if kern.geom_type == 'Polygon' else Polygon(max(kern.geoms, key=lambda q: q.area).exterior)
 # V6.1 (Korrektur Madrice): Straßen, deren Anfang und Ende im Feld liegen, deren Mitte aber den Feldrand kreuzt, wurden vom Rand zerschnitten
 # (Strada Comunale Madrice, Via Magna Grecia, Via Macello, Via Stazione, Viale Enrico Berlinguer). Sie werden mit einem Puffer ganz ins Feld genommen.
-import sys
+import sys, math
 VARIANTE = (sys.argv[1] if len(sys.argv) > 1 else 'K').upper()   # K = Kern bleibt (Standard), S = Korridor-Schlauch entlang abgeschnittener Straßen
 assert VARIANTE in ('K', 'S')
 SPERR_PUFFER = 12.0   # = Randabstand, den das Spielfeld sonst um die äußersten Häuser hat (30 m - 18 m)
@@ -80,6 +80,19 @@ for _runde in range(4 if VARIANTE == 'S' else 0):
 if VARIANTE == 'S': assert not _luecken(kern), 'Lücken im Feldrand bleiben'
 else: kern = kern.simplify(4, preserve_topology=True)
 rand_luecken_K = [] if VARIANTE == 'S' else _luecken(kern)
+# Variante K: Wo eine abgeschnittene Straße (Madrice u. a.) den Spielfeldrand kreuzt, steht eine rot-weiße Schranke quer zur Straße (nur Zeichnung, Randwand bleibt die Kollision)
+rand_sperren = []
+for _ei, _a, _b in rand_luecken_K:
+    _L = LineString(pts(_KA0[_ei]['p'])); _n = int((_b - _a) / 0.5) + 1; _prev = None
+    for _i in range(_n + 1):
+        _d = min(_L.length, _a + _i * 0.5); _P = _L.interpolate(_d); _in = kern.contains(_P)
+        if _prev is not None and _in != _prev[0]:
+            _Q = _L.interpolate(_d - 0.5 if _in else _d)    # letzter Punkt innen (0,5 m Raster)
+            _R = _L.interpolate(min(_L.length, _Q.distance(_P) * 0 + (_d - 0.5 if _in else _d) + 0.5)); _dx, _dy = _R.x - _Q.x, _R.y - _Q.y
+            _l = math.hypot(_dx, _dy) or 1; _ang = math.atan2(_dy, _dx)
+            if any(math.hypot(_Q.x - q[0], _Q.y - q[1]) < 6 for q in rand_sperren): _prev = (_in, _d); continue
+            rand_sperren.append([round(_Q.x, 1), round(_Q.y, 1), round(_ang, 3), round(_KA0[_ei].get('w', 5.5), 1), _ei])
+        _prev = (_in, _d)
 gekappt_kanten = sorted({q[0] for q in gekappt})
 for _q in gekappt: assert kern.buffer(-1).contains(_stueck(_q[0], _q[1], _q[2])), ('Stück nicht im Feld', _q)
 def im_kern(x, y, rand=0.0): return kern.contains(Point(x, y)) and (rand == 0 or kern.exterior.distance(Point(x, y)) > rand)
@@ -340,7 +353,7 @@ out = dict(meta=dict(stand='V6.1', quellen='OSM-Auszug 2026-10-27 (Gebäude, Str
                      vegetation='OSM natural=tree an echter Lage; übrige Vegetation generiert (Seed fest); Umland Wein/Oliven generiert nach [T] t944u; kein Luftbild'),
            kern=[r1(v) for xy in list(kern.exterior.coords)[:-1] for v in xy], kern_flaeche=round(kern.area), start_im_kern=start_im_kern,
            slots=slots_frei, gassen_slots=gassen_slots, orte=orte_v6, kante_im_kern=kante_im_kern, ziele=ziele, startknoten=startknoten, auto_mass=[AUTO_L, AUTO_B], poi_autos=poi_autos, menschen=menschen, pois=poi_info, verkehr=kanten_ok,
-           baeume_osm=osm_baeume, baeume_gen=gen, dachszenen=dach, osm_baeume_ausgeblendet=ausgeblendet, kern_erweitert_kanten=gekappt_kanten, kern_erweitert_stuecke=gekappt, rand_variante=VARIANTE, rand_luecken=rand_luecken_K)
+           baeume_osm=osm_baeume, baeume_gen=gen, dachszenen=dach, osm_baeume_ausgeblendet=ausgeblendet, kern_erweitert_kanten=gekappt_kanten, kern_erweitert_stuecke=gekappt, rand_variante=VARIANTE, rand_luecken=rand_luecken_K, rand_sperren=rand_sperren)
 open(os.path.join(HIER, '..', 'daten', 'sambuca_v61.js' if VARIANTE == 'K' else 'sambuca_v61s.js'), 'w').write('window.SAMBUCA_V61=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n')
 print('Gassenslots %d auf %d Kanten | Ziele %d, davon im Grundnetz erreichbar %d' % (len(gassen_slots), len(set(g[3] for g in gassen_slots)), len(ziele), sum(z['basis'] for z in ziele)))
 print('Kern %.0f m² (%d Punkte), Start im Kern %s | Slots %d (Corso %d) | POI %d im Kern, POI-Autos %d, Menschen %d | Verkehrskanten %d (Corso %d) von %d | OSM-Bäume %d (im Kern %d), generiert %d | Dachszenen %d %s' % (

@@ -1,0 +1,3 @@
+const { chromium } = require('playwright'); const [URL, OUT, X, Y, W, H, ANG] = process.argv.slice(2);
+(async () => { const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: +W, height: +H }, deviceScaleFactor: 2.5, hasTouch: true, isMobile: true })).newPage();
+  await p.goto(URL + (URL.includes('?') ? '&' : '?') + 'seed=1&verkehr=0&parker=0'); await p.waitForFunction(() => window.__spiel && window.__spiel.bereit); await p.evaluate(([x, y, a]) => { const S = window.__spiel; S.setzePose(x, y, a); S.setzeZoom(1.2); }, [+X, +Y, +ANG]); await new Promise((r) => setTimeout(r, 2500)); await p.screenshot({ path: OUT }); await b.close(); })();
