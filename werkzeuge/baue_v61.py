@@ -44,7 +44,10 @@ if True:
     kern = Polygon(kern.exterior) if kern.geom_type == 'Polygon' else Polygon(max(kern.geoms, key=lambda q: q.area).exterior)
 # V6.1 (Korrektur Madrice): Straßen, deren Anfang und Ende im Feld liegen, deren Mitte aber den Feldrand kreuzt, wurden vom Rand zerschnitten
 # (Strada Comunale Madrice, Via Magna Grecia, Via Macello, Via Stazione, Viale Enrico Berlinguer). Sie werden mit einem Puffer ganz ins Feld genommen.
-SPERR_PUFFER = 18.0
+import sys
+VARIANTE = (sys.argv[1] if len(sys.argv) > 1 else 'K').upper()   # K = Kern bleibt (Standard), S = Korridor-Schlauch entlang abgeschnittener Straßen
+assert VARIANTE in ('K', 'S')
+SPERR_PUFFER = 12.0   # = Randabstand, den das Spielfeld sonst um die äußersten Häuser hat (30 m - 18 m)
 gekappt = []
 _KA0 = D['graph']['kanten']
 def _luecken(k):
@@ -67,14 +70,16 @@ def _luecken(k):
 def _stueck(ei, d0, d1):
     L = LineString(pts(_KA0[ei]['p'])); m = max(2, int(d1 - d0) + 1)
     return LineString([L.interpolate(d0 + (d1 - d0) * t / (m - 1)) for t in range(m)])
-for _runde in range(4):
+for _runde in range(4 if VARIANTE == 'S' else 0):
     lk = _luecken(kern)
     if not lk: break
     gekappt += [(ei, round(a_, 1), round(b_, 1)) for ei, a_, b_ in lk]
     kern = unary_union([kern] + [_stueck(*q).buffer(SPERR_PUFFER, 8) for q in lk])
     kern = Polygon(kern.exterior) if kern.geom_type == 'Polygon' else Polygon(max(kern.geoms, key=lambda q: q.area).exterior)
     kern = kern.simplify(4, preserve_topology=True)
-assert not _luecken(kern), 'Lücken im Feldrand bleiben'
+if VARIANTE == 'S': assert not _luecken(kern), 'Lücken im Feldrand bleiben'
+else: kern = kern.simplify(4, preserve_topology=True)
+rand_luecken_K = [] if VARIANTE == 'S' else _luecken(kern)
 gekappt_kanten = sorted({q[0] for q in gekappt})
 for _q in gekappt: assert kern.buffer(-1).contains(_stueck(_q[0], _q[1], _q[2])), ('Stück nicht im Feld', _q)
 def im_kern(x, y, rand=0.0): return kern.contains(Point(x, y)) and (rand == 0 or kern.exterior.distance(Point(x, y)) > rand)
@@ -335,8 +340,8 @@ out = dict(meta=dict(stand='V6.1', quellen='OSM-Auszug 2026-10-27 (Gebäude, Str
                      vegetation='OSM natural=tree an echter Lage; übrige Vegetation generiert (Seed fest); Umland Wein/Oliven generiert nach [T] t944u; kein Luftbild'),
            kern=[r1(v) for xy in list(kern.exterior.coords)[:-1] for v in xy], kern_flaeche=round(kern.area), start_im_kern=start_im_kern,
            slots=slots_frei, gassen_slots=gassen_slots, orte=orte_v6, kante_im_kern=kante_im_kern, ziele=ziele, startknoten=startknoten, auto_mass=[AUTO_L, AUTO_B], poi_autos=poi_autos, menschen=menschen, pois=poi_info, verkehr=kanten_ok,
-           baeume_osm=osm_baeume, baeume_gen=gen, dachszenen=dach, osm_baeume_ausgeblendet=ausgeblendet, kern_erweitert_kanten=gekappt_kanten, kern_erweitert_stuecke=gekappt)
-open(os.path.join(HIER, '..', 'daten', 'sambuca_v61.js'), 'w').write('window.SAMBUCA_V61=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n')
+           baeume_osm=osm_baeume, baeume_gen=gen, dachszenen=dach, osm_baeume_ausgeblendet=ausgeblendet, kern_erweitert_kanten=gekappt_kanten, kern_erweitert_stuecke=gekappt, rand_variante=VARIANTE, rand_luecken=rand_luecken_K)
+open(os.path.join(HIER, '..', 'daten', 'sambuca_v61.js' if VARIANTE == 'K' else 'sambuca_v61s.js'), 'w').write('window.SAMBUCA_V61=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n')
 print('Gassenslots %d auf %d Kanten | Ziele %d, davon im Grundnetz erreichbar %d' % (len(gassen_slots), len(set(g[3] for g in gassen_slots)), len(ziele), sum(z['basis'] for z in ziele)))
 print('Kern %.0f m² (%d Punkte), Start im Kern %s | Slots %d (Corso %d) | POI %d im Kern, POI-Autos %d, Menschen %d | Verkehrskanten %d (Corso %d) von %d | OSM-Bäume %d (im Kern %d), generiert %d | Dachszenen %d %s' % (
     kern.area, len(kern.exterior.coords), start_im_kern, len(slots_frei), sum(s[3] for s in slots_frei), len(poi_info), len(poi_autos), len(menschen),

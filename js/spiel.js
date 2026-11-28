@@ -3,7 +3,7 @@
 'use strict';
 (function () {
 const T0 = performance.now();
-const VERSION = 'v6.0-test';
+const VERSION = 'v6.1-test';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -486,10 +486,11 @@ function alleZieleErreichbar(gesperrt) {
 function weltVerteilen(sd) {
   seed = (sd >>> 0) || 1; spiel.seed = seed; parker = []; gitterPark = neuesGitter();
   for (const a of V5.poi_autos) parker.push({ x: a.c[0], y: a.c[1], k: a.k, farbe: AUTOFARBEN[a.f % AUTOFARBEN.length], fest: true });
-  for (const q of V5.slots) { const p = 6 / (q[3] ? DICHTE.corso : DICHTE.sonst); if (zufall() < p) { if (parker.some((o) => Math.hypot(o.x - q[0], o.y - q[1]) < 5.5)) continue; parker.push({ x: q[0], y: q[1], k: q[2], farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], fest: false, corso: !!q[3] }); } }
+  const ohneZ = /[?&]parker=0/.test(location.search);   // Messschalter: ohne Zufalls- und Gassenparker (feste POI-Autos bleiben)
+  for (const q of ohneZ ? [] : V5.slots) { const p = 6 / (q[3] ? DICHTE.corso : DICHTE.sonst); if (zufall() < p) { if (parker.some((o) => Math.hypot(o.x - q[0], o.y - q[1]) < 5.5)) continue; parker.push({ x: q[0], y: q[1], k: q[2], farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], fest: false, corso: !!q[3] }); } }
   // V5b [T] t946u: Gassenparker sperren enge Gassen (Pacman-Prinzip); nur behalten, wenn Start und alle Ziele über den Straßengraph erreichbar bleiben [A]
   const gesperrt = new Set(); let abgelehnt = 0;
-  for (const q of (V5.gassen_slots || [])) { if (zufall() >= DICHTE.gasseAnteil) continue; if (parker.some((o) => Math.hypot(o.x - q[0], o.y - q[1]) < 5.5)) continue;
+  for (const q of (ohneZ ? [] : (V5.gassen_slots || []))) { if (zufall() >= DICHTE.gasseAnteil) continue; if (parker.some((o) => Math.hypot(o.x - q[0], o.y - q[1]) < 5.5)) continue;
     gesperrt.add(q[3]); if (alleZieleErreichbar(gesperrt)) parker.push({ x: q[0], y: q[1], k: q[2], farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], fest: false, gasse: true, kante: q[3] }); else { gesperrt.delete(q[3]); abgelehnt++; } }
   spiel.gesperrteGassen = gesperrt.size; spiel.gassenAbgelehnt = abgelehnt;
   parker.forEach((o, i) => insGitter(gitterPark, [o.x - 2.4, o.y - 2.4, o.x + 2.4, o.y + 2.4], i, 0));
@@ -868,6 +869,10 @@ function tonAktualisieren(dt) {
 })();
 
 // ---------- Schleife ----------
+let fpsLetzt = 0; const fpsFenster = [];
+// Eingebaute Messung (?fps=1): Abstände zwischen Bildern der letzten ~10 s (600 Bilder), p50/p95 und Ruckler > 50 ms. Thorsten kann damit auf dem eigenen Handy messen.
+spiel.frameStats = () => { const a = fpsFenster.slice().sort((u, v) => u - v), n = a.length, q = (p) => n ? +a[Math.min(n - 1, Math.floor(p * n))].toFixed(1) : 0; return { n, p50: q(.5), p95: q(.95), p99: q(.99), max: n ? +a[n - 1].toFixed(1) : 0, ueber50: a.filter((v) => v > 50).length }; };
+spiel.frameReset = () => { fpsFenster.length = 0; fpsLetzt = 0; };
 let zuletzt = 0, akku = 0, fpsZeit = 0, fpsZaehl = 0, hudZeit = 0;
 const profil = spiel.profil = { an: false, rahmen: [], kachelMs: 0, kachelN: 0, physikMs: 0, autosMs: 0, zeichneMs: 0, tonMs: 0, n: 0 };
 spiel.profilStart = () => { profil.an = true; profil.rahmen = []; profil.kachelMs = 0; profil.kachelN = 0; profil.physikMs = 0; profil.autosMs = 0; profil.zeichneMs = 0; profil.tonMs = 0; profil.n = 0; };
@@ -883,7 +888,9 @@ function schleife(t) {
   const tZ = profil.an ? performance.now() : 0; zeichne(dt); if (profil.an) profil.zeichneMs += performance.now() - tZ;
   const tT = profil.an ? performance.now() : 0; tonAktualisieren(dt); if (profil.an) profil.tonMs += performance.now() - tT;
   if (profil.an) { const rahmen = performance.now() - tA; profil.rahmen.push(+rahmen.toFixed(2)); profil.n++; }
-  spiel.frames++; fpsZaehl++; fpsZeit += dt; if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) $('fps').textContent = spiel.fps + ' fps'; }
+  spiel.frames++; fpsZaehl++; fpsZeit += dt;
+  { const roh = t - (fpsLetzt || t); fpsLetzt = t; if (roh > 0 && roh < 2000) { fpsFenster.push(roh); if (fpsFenster.length > 600) fpsFenster.shift(); } }
+  if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) { const st = spiel.frameStats(); $('fps').innerHTML = spiel.fps + ' fps<br>p50 ' + st.p50 + ' ms<br>p95 ' + st.p95 + ' ms<br>&gt;50 ms: ' + st.ueber50 + ' von ' + st.n; } }
   hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
   if (!spiel.bereit) { spiel.bereit = true; spiel.ladeMs = Math.round(performance.now()); $('laden').classList.add('weg'); }
   requestAnimationFrame(schleife);
@@ -931,7 +938,7 @@ spiel.kamera = kam;
 spiel.inGebaeude = (x, y) => { for (const i of ausGitter(gitterGeb, x, y, x, y)) if (punktInPoly(x, y, geb[i].p) && !inPassage(x, y)) return geb[i].i; return 0; };
 async function start() {
   try {
-    spiel.zeigFps = /fps|debug/.test(location.search);
+    spiel.zeigFps = /[?&](fps|debug)/.test(location.search); spiel.randVariante = (window.SAMBUCA_V61 || {}).rand_variante || '-'; if (spiel.randVariante === 'S') $('titel').textContent += ' · Rand S';
     D = window.SAMBUCA_DATEN; if (!D) { const r = await fetch('daten/sambuca.json'); D = await r.json(); }
     vorbereiten(); groesse();
     const qs = new URLSearchParams(location.search); spiel.ohneVerkehr = qs.get('verkehr') === '0';
