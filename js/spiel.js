@@ -23,6 +23,7 @@ const FARBE = {
 };
 const KAMERA_SICHT_M = 48;       // V2 (R2/R3): kürzere Bildschirmseite zeigt ~48 m (V1: 160 m) [A]
 const ROLLER_R = 0.6;            // Kollisionsradius m (V1: 0,9) [A]
+const ROLLER_KREISE = [[0, ROLLER_R], [.75, .5], [1.05, .2], [-.55, .5]]; // V6.1 Korr. 13:49: Hauskollision entlang der Grafik [A] (Abstand vom Mittelpunkt, Radius)
 const ROLLER_GRAFIK = 1.0;       // V5 (t946u): maßstäblich zum Auto, Grafik ca. 2,1 m lang, 0,9 m breit (V4: 2,0 = 4,2 m) [A]; Kollisionsradius unverändert
 const $ = (id) => document.getElementById(id);
 const cv = $('welt'), ctx = cv.getContext('2d', { alpha: false });
@@ -58,7 +59,7 @@ function vorbereiten() {
   gitterGeb = neuesGitter(); gitterStr = neuesGitter();
   geb = D.gebaeude.map((b, i) => { const bb = bboxVon(b.p); insGitter(gitterGeb, bb, i, 4);
     const d = (b.d || []).map((q, j) => { const qb = bboxVon(q.p); return { ...q, j, bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
-    return { ...b, bb, k: b.k || b.p, rahmen: dachRahmen(b, bb), d }; });
+    return { ...b, bb, k: b.p, rahmen: dachRahmen(b, bb), d }; }); // V6.1 Korr. 13:49: Kollision = gezeichneter OSM-Umriss p (vorher vereinfachtes k bei 281 Häusern: 402,8 m² Dach lagen außerhalb der Kollision)
   str = D.strassen.map((s, i) => { const bb = bboxVon(s.p); insGitter(gitterStr, bb, i, s.b); return { ...s, bb, name: s.n >= 0 ? D.namen[s.n] : '' }; });
   fl = D.flaechen.map((f) => ({ ...f, bb: bboxVon(f.p), name: f.n >= 0 ? D.namen[f.n] : '' }));
   wz = D.wahrzeichen;
@@ -76,6 +77,8 @@ function vorbereiten() {
   // Nur für die Kostenmessung: ?ohne=veg,pers,szen schaltet Vegetation, Personen bzw. Dachszenen ab (Standard: alles an)
   { const o = new Set(((location.search.match(/[?&]ohne=([^&]*)/) || [])[1] || '').split(',')); if (o.has('veg')) V5 = { ...V5, baeume_gen: [], baeume_osm: [] }; if (o.has('szen')) V5 = { ...V5, dachszenen: [] }; if (o.has('pers')) V5 = { ...V5, menschen: [] }; }
   kern = V5.kern; kernBB = bboxVon(kern);
+  // V6.1 Korr. 13:49: Kollisionsumrisse je Haus (kr). An echten Durchgängen: Haus minus Röhre der gezeichneten Bogenbreite (baue_v61.py, kgeb)
+  for (const b of geb) b.kr = [b.k]; for (const [gi, teile] of (V5.kgeb || [])) if (geb[gi]) geb[gi].kr = teile;
   SZENEN_DACH = new Set((V5.dachszenen || []).filter((d) => d.j !== undefined).map((d) => d.geb * 100 + d.j));
   // V6-Orte (Polizia, Werkstatt Via Catena) an die bestehende Ortsliste hängen; Schild ist Gattungsname [T] t950u/t951u
   if (V5.orte && V5.orte.length) {
@@ -490,7 +493,7 @@ function zeichneDachszene(g, d, s, ox, oy) {
   g.restore();
 }
 // ---------- V5: parkende Autos (fest vor Bars/Geschäften aus OSM; zufällig je Neustart) und Menschen vor Bars ----------
-let parker = [], gitterPark, menschen = [];
+let parker = [], gitterPark, menschen = [], menschKoll = [];
 let seed = 1; const zufall = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const DICHTE = { corso: 25, sonst: 140, gasseAnteil: .3 };   // m Straßenlänge je Zufallsparker [A], Slotabstand ca. 6 m; Gassenslots: 30 % belegt [A]
 let nachbarnKern = null;
@@ -512,19 +515,30 @@ function weltVerteilen(sd) {
   spiel.gesperrteGassen = gesperrt.size; spiel.gassenAbgelehnt = abgelehnt;
   parker.forEach((o, i) => insGitter(gitterPark, [o.x - 2.4, o.y - 2.4, o.x + 2.4, o.y + 2.4], i, 0));
   menschen = V5.menschen.map((m) => ({ x: m.c[0], y: m.c[1], k: m.k, f: m.f }));
+  // V6.1 Korr. 13:49: Eine Personengruppe (Nachbarn < 2,8 m) stößt als geschlossene Kette (Kapsel zwischen den Mittelpunkten), damit der Roller
+  // nicht in die Kerbe zwischen zwei Personen gedrückt wird und dort klemmt. Einzelne Personen bleiben Kreise (0,7 m) [A].
+  menschKollBauen();
   spiel.parker = parker; spiel.menschen = menschen;
 }
+function menschKollBauen() { menschKoll = menschen.map((m) => [m.x, m.y, m.x, m.y]);
+  for (let i = 0; i < menschen.length; i++) for (let j = i + 1; j < menschen.length; j++) { const u = menschen[i], v = menschen[j]; if (Math.hypot(u.x - v.x, u.y - v.y) < 2.8) menschKoll.push([u.x, u.y, v.x, v.y]); }
+  // Person dicht an der Hauswand (< 1,9 m): Kapsel bis zur Wand, sonst bildet der Kreis mit der Wand eine spitze Kerbe, in der der Roller klemmt
+  for (const m of menschen) { let best = 1.9, qb = null; for (const i of ausGitter(gitterGeb, m.x - 2, m.y - 2, m.x + 2, m.y + 2)) { for (const p of geb[i].kr) for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; const [d, qx, qy] = abstandSeg(m.x, m.y, p[k], p[k + 1], p[j], p[j + 1]); if (d < best) { best = d; qb = [qx, qy]; } } }
+    if (qb) menschKoll.push([m.x, m.y, qb[0], qb[1]]); }
+  spiel.menschKoll = menschKoll; }
+spiel.menschenNeu = () => menschKollBauen(); // nur Test: nach Änderung von spiel.menschen
 // Kreis (Roller) gegen gedrehtes Rechteck: nächster Punkt
 function rechteckPunkt(o, x, y, hl, hb) { const c = Math.cos(o.k), s = Math.sin(o.k), dx = x - o.x, dy = y - o.y; const u = dx * c + dy * s, v = -dx * s + dy * c; const cu = Math.max(-hl, Math.min(hl, u)), cv2 = Math.max(-hb, Math.min(hb, v)); return [o.x + cu * c - cv2 * s, o.y + cu * s + cv2 * c, Math.abs(u) <= hl && Math.abs(v) <= hb]; }
+let hindNx = 0, hindNy = 0; // V6.1 Korr. 13:49: Summe der Stoßnormalen von Parkern, Personen, KI-Autos und Rand (für das Anlegen wie an einer Wand)
 function hindernisKollision() {
   let getroffen = false;
   for (const i of ausGitter(gitterPark, R.x - 3, R.y - 3, R.x + 3, R.y + 3)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny);
     if (d < ROLLER_R || innen) { if (innen || d < 1e-6) { const c = Math.cos(o.k + Math.PI / 2), s = Math.sin(o.k + Math.PI / 2); const sg = ((R.x - o.x) * c + (R.y - o.y) * s) >= 0 ? 1 : -1; nx = c * sg; ny = s * sg; d = 0; } else { nx /= d; ny /= d; }
-      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
-  for (const m of menschen) { const dx = R.x - m.x, dy = R.y - m.y, d = Math.hypot(dx, dy); if (d < ROLLER_R + .7 && d > 1e-6) { const nx = dx / d, ny = dy / d; R.x = m.x + nx * (ROLLER_R + .7); R.y = m.y + ny * (ROLLER_R + .7); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; } }
+      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } hindNx += nx; hindNy += ny; getroffen = true; } }
+  for (const [ax, ay, bx, by] of menschKoll) { if (Math.abs(R.x - ax) > 4 && Math.abs(R.x - bx) > 4 || Math.abs(R.y - ay) > 4 && Math.abs(R.y - by) > 4) continue; const [d0, qx, qy] = abstandSeg(R.x, R.y, ax, ay, bx, by); if (d0 < ROLLER_R + .7 && d0 > 1e-6) { const nx = (R.x - qx) / d0, ny = (R.y - qy) / d0; R.x = qx + nx * (ROLLER_R + .7); R.y = qy + ny * (ROLLER_R + .7); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } hindNx += nx; hindNy += ny; getroffen = true; } }
   // Spielfeldrand: wie eine Wand (Anstoß, Gleiten)
   if (kern.length && !punktInPoly(R.x, R.y, kern)) { let best = 1e9, bx = 0, by = 0; for (let i = 0, j = kern.length - 2; i < kern.length; j = i, i += 2) { const [d, qx, qy] = abstandSeg(R.x, R.y, kern[j], kern[j + 1], kern[i], kern[i + 1]); if (d < best) { best = d; bx = qx; by = qy; } }
-    const nx = (bx - R.x) / (best || 1), ny = (by - R.y) / (best || 1); R.x = bx + nx * .05; R.y = by + ny * .05; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } getroffen = true; spiel.randKontakte = (spiel.randKontakte || 0) + 1; }
+    const nx = (bx - R.x) / (best || 1), ny = (by - R.y) / (best || 1); R.x = bx + nx * .05; R.y = by + ny * .05; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } hindNx += nx; hindNy += ny; getroffen = true; spiel.randKontakte = (spiel.randKontakte || 0) + 1; }
   return getroffen;
 }
 function zeichneParker(o) { zeichneAuto({ x: o.x, y: o.y, kurs: o.k, farbe: o.farbe, typ: 'auto', geparkt: true }); }
@@ -610,43 +624,61 @@ function physik(dt) {
   vl -= vl * Math.min(1, 9 * dt);                  // Seitenhaftung, leichtes Driften
   const nx = Math.cos(R.kurs), ny = Math.sin(R.kurs);
   R.vx = nx * vf - ny * vl; R.vy = ny * vf + nx * vl;
-  R.x += R.vx * dt; R.y += R.vy * dt;
+  R.vorX = R.x; R.vorY = R.y; R.x += R.vx * dt; R.y += R.vy * dt;
   kollision(dt); R.v = R.vx * Math.cos(R.kurs) + R.vy * Math.sin(R.kurs);
 }
 function inPassage(x, y) { for (const t of passagen) for (let k = 0; k < t.p.length - 2; k += 2) if (abstandSeg(x, y, t.p[k], t.p[k + 1], t.p[k + 2], t.p[k + 3])[0] < t.b / 2 + .8) return true; return false; }
 // V2 (R1): Wand-Gleiten. Nur der Anteil in die Wand wird entfernt (kaum Abprall), der Anteil entlang der Wand bleibt fast ganz erhalten;
 // der Roller dreht sich dabei sanft in die Wandrichtung. Kollisionsumriss = OSM-Umriss vereinfacht (0,5 m), Radius 0,6 m [A].
 function kollision(dt = 1 / 60) {
-  let getroffen = false, wandNx = 0, wandNy = 0;
+  let getroffen = false, wandNx = 0, wandNy = 0; hindNx = 0; hindNy = 0;
   R.x = Math.max(2, Math.min(W - 2, R.x)); R.y = Math.max(2, Math.min(H - 2, R.y));
-  if (inPassage(R.x, R.y)) { R.inKontakt = false; return; }
+  // V6.1 Korr. 13:49: kein Abschalten der Hauskollision mehr im Umkreis b/2+0,8 m um Durchgänge; die Röhre ist aus dem Kollisionsumriss ausgeschnitten
   for (let iter = 0; iter < 4; iter++) {
-    let beste = null;
-    for (const i of ausGitter(gitterGeb, R.x - 2, R.y - 2, R.x + 2, R.y + 2)) {
-      const b = geb[i]; if (R.x < b.bb[0] - 2 || R.x > b.bb[2] + 2 || R.y < b.bb[1] - 2 || R.y > b.bb[3] + 2) continue;
-      const p = b.k; const innen = punktInPoly(R.x, R.y, p);
-      for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; const [d, qx, qy] = abstandSeg(R.x, R.y, p[k], p[k + 1], p[j], p[j + 1]);
-        if ((innen || d < ROLLER_R) && (!beste || (innen && !beste.innen) || (innen === beste.innen && d < beste.d))) beste = { d, qx, qy, innen }; }
-    }
+    // V6.1 Korr. 13:49: Hauskollision mit drei Kreisen entlang der Rollergrafik (Mitte 0,6 m wie bisher; Vorderteil +0,75 m/0,5 m bis zur Nase 1,25 m;
+    // Heck -0,55 m/0,5 m bis zum Hinterrad -1,05 m). Vorher nur der Mittelkreis: die Nase ragte bis 0,64 m über den Dachrand.
+    let beste = null; const c0 = Math.cos(R.kurs), s0 = Math.sin(R.kurs);
+    for (const [ku, kr] of ROLLER_KREISE) { const cx = R.x + c0 * ku, cy = R.y + s0 * ku; let bk = null;
+      for (const i of ausGitter(gitterGeb, cx - 2, cy - 2, cx + 2, cy + 2)) {
+        const b = geb[i]; if (cx < b.bb[0] - 2 || cx > b.bb[2] + 2 || cy < b.bb[1] - 2 || cy > b.bb[3] + 2) continue;
+        for (const p of b.kr) { const innen = punktInPoly(cx, cy, p);
+        for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; const [d, qx, qy] = abstandSeg(cx, cy, p[k], p[k + 1], p[j], p[j + 1]);
+          if ((innen || d < kr) && (!bk || (innen && !bk.innen) || (innen === bk.innen && d < bk.d))) bk = { d, qx, qy, innen, cx, cy, kr }; } }
+      }
+      if (bk) { bk.tief = bk.innen ? bk.d + kr : kr - bk.d; if (!beste || bk.tief > beste.tief) beste = bk; } }
     if (!beste) break;
     getroffen = true;
-    let nx = R.x - beste.qx, ny = R.y - beste.qy; let l = Math.hypot(nx, ny) || 1e-6; nx /= l; ny /= l;
+    let nx = beste.cx - beste.qx, ny = beste.cy - beste.qy; let l = Math.hypot(nx, ny) || 1e-6; nx /= l; ny /= l;
     if (beste.innen) { nx = -nx; ny = -ny; }
-    const tief = beste.innen ? beste.d + ROLLER_R : ROLLER_R - beste.d;
+    const tief = beste.tief;
     R.x += nx * (tief + 0.005); R.y += ny * (tief + 0.005);
     const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; R.vx *= .995; R.vy *= .995; }
     wandNx += nx; wandNy += ny;
+    if (iter === 3 && R.vorX !== undefined) { // V6.1 Korr. 13:49: in einer engen Kerbe nach 4 Durchläufen noch im Haus -> Schritt zurücknehmen (nie aufs Dach)
+      const c1 = Math.cos(R.kurs), s1 = Math.sin(R.kurs); let rest = false;
+      for (const [ku, kr] of ROLLER_KREISE) { const cx = R.x + c1 * ku, cy = R.y + s1 * ku; for (const i of ausGitter(gitterGeb, cx - 1, cy - 1, cx + 1, cy + 1)) { for (const p of geb[i].kr) { if (punktInPoly(cx, cy, p)) { rest = true; break; } let m = 1e9; for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; m = Math.min(m, abstandSeg(cx, cy, p[k], p[k + 1], p[j], p[j + 1])[0]); } if (m < kr - .1) { rest = true; break; } } if (rest) break; } if (rest) break; }
+      if (rest) { R.x = R.vorX; R.y = R.vorY; R.vx *= .2; R.vy *= .2; }
+    }
   }
-  if (getroffen && !R.wendet) { // Kurs sanft an die Wand anlegen (gleiten statt stehen bleiben); V3: nicht während einer gewollten Wende
+  for (const a of autos) { if (a.typ !== 'roller') { if (Math.abs(R.x - a.x) > 3 || Math.abs(R.y - a.y) > 3) continue; const [qx, qy, innen] = rechteckPunkt({ x: a.x, y: a.y, k: a.kurs }, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny); if (!(innen || d < ROLLER_R)) continue;
+      if (innen || d < 1e-6) { const c = Math.cos(a.kurs + Math.PI / 2), s2 = Math.sin(a.kurs + Math.PI / 2); const sg = ((R.x - a.x) * c + (R.y - a.y) * s2) >= 0 ? 1 : -1; nx = c * sg; ny = s2 * sg; d = 0; } else { nx /= d; ny /= d; }
+      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } hindNx += nx; hindNy += ny; getroffen = true; continue; }
+    const dx = R.x - a.x, dy = R.y - a.y, d = Math.hypot(dx, dy), rk = 1.0; if (d < rk) { const nx = dx / (d || 1), ny = dy / (d || 1); R.x = a.x + nx * rk; R.y = a.y + ny * rk; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } hindNx += nx; hindNy += ny; getroffen = true; } }
+  if (hindernisKollision()) getroffen = true;
+  // V6.1 Korr. 13:49: Anlegen auch an Personen, Parker, KI-Autos und Rand (vorher nur an Häusern; frontal an einer Person/einem Parker blieb der Roller kleben)
+  wandNx += hindNx; wandNy += hindNy;
+  if (getroffen && !R.wendet && !(R.klemm > .35)) { // Kurs sanft an die Wand anlegen (V6.1 Korr.: nicht während des Freikommens aus einer Ecke) (gleiten statt stehen bleiben); V3: nicht während einer gewollten Wende
     const v = Math.hypot(R.vx, R.vy);
     if (v > .8) { const vk = Math.atan2(R.vy, R.vx); const d = wrap(vk - R.kurs); if (Math.abs(d) < 1.75) R.kurs += d * Math.min(1, dt * 10); }
     else { const l = Math.hypot(wandNx, wandNy) || 1; const wegKurs = Math.atan2(wandNy / l, wandNx / l); const tan1 = wegKurs + Math.PI / 2, tan2 = wegKurs - Math.PI / 2; const ziel = Math.abs(wrap(tan1 - R.kurs)) < Math.abs(wrap(tan2 - R.kurs)) ? tan1 : tan2; const d = wrap(ziel - R.kurs); if (Math.abs(wrap(wegKurs - R.kurs)) > Math.PI / 2) R.kurs += d * Math.min(1, dt * 6); }
   }
-  for (const a of autos) { if (a.typ !== 'roller') { if (Math.abs(R.x - a.x) > 3 || Math.abs(R.y - a.y) > 3) continue; const [qx, qy, innen] = rechteckPunkt({ x: a.x, y: a.y, k: a.kurs }, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny); if (!(innen || d < ROLLER_R)) continue;
-      if (innen || d < 1e-6) { const c = Math.cos(a.kurs + Math.PI / 2), s2 = Math.sin(a.kurs + Math.PI / 2); const sg = ((R.x - a.x) * c + (R.y - a.y) * s2) >= 0 ? 1 : -1; nx = c * sg; ny = s2 * sg; d = 0; } else { nx /= d; ny /= d; }
-      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } getroffen = true; continue; }
-    const dx = R.x - a.x, dy = R.y - a.y, d = Math.hypot(dx, dy), rk = 1.0; if (d < rk) { const nx = dx / (d || 1), ny = dy / (d || 1); R.x = a.x + nx * rk; R.y = a.y + ny * rk; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } getroffen = true; } }
-  if (hindernisKollision()) getroffen = true;
+  // V6.1 Korr. 13:49: Freikommen aus einer Ecke (Auto + Hauswand, Person + Wand): steht der Roller mit Gas > 0,35 s an einem Hindernis fest
+  // (< 0,5 m/s, Kontakt in den letzten 0,3 s), dreht er sich wie ein Fahrer, der mit den Füßen nachhilft, aus der Ecke heraus (Richtung der Stoßnormalen, 3 rad/s),
+  // bis er nicht mehr in das Hindernis zeigt. Ohne Festhängen wirkt das nicht (Fahrgefühl sonst unverändert).
+  { const gasAn = eingabe.tasten.has('up') || (eingabe.stickAn && Math.hypot(eingabe.stickX, eingabe.stickY) > .3);
+    R.kontaktAlter = getroffen ? 0 : (R.kontaktAlter ?? 9) + dt; if (getroffen) { const l0 = Math.hypot(wandNx, wandNy) || 1; R.klemmNx = (R.klemmNx || 0) * .9 + wandNx / l0; R.klemmNy = (R.klemmNy || 0) * .9 + wandNy / l0; } else if (R.kontaktAlter > .3) { R.klemmNx = R.klemmNy = 0; } // Normalen über die letzten Stöße mitteln (in einer Ecke wechseln Wand und Auto ab)
+    if (R.kontaktAlter < .3 && gasAn && Math.hypot(R.vx, R.vy) < .5) R.klemm = (R.klemm || 0) + dt; else R.klemm = 0;
+    if (R.klemm > .35) { const l = Math.hypot(R.klemmNx, R.klemmNy); if (l > 1e-6) { const d = wrap(Math.atan2(R.klemmNy, R.klemmNx) - R.kurs); if (Math.abs(d) > 1.2) R.kurs += Math.sign(d) * Math.min(Math.abs(d), 3.0 * dt); } } }
   if (getroffen) R.kontaktZeit = performance.now();
   if (getroffen) { if (!R.inKontakt && performance.now() - (R.letzterStoss || 0) > 400) { R.letzterStoss = performance.now(); spiel.kollisionen++; wackeln = Math.min(.6, Math.hypot(R.vx, R.vy) / 14); } R.inKontakt = true; } else R.inKontakt = false;
 }
@@ -902,10 +934,9 @@ spiel.autos = autos;
 // ---------- V6.1: Testschnittstelle Befahrbarkeit (nur lesen; ändert kein Spielverhalten) ----------
 // Dieselben Bedingungen wie kollision() und hindernisKollision(); probeEcht() ruft die echte kollision() auf und stellt den Zustand wieder her.
 function probeGeb(x, y) {
-  if (inPassage(x, y)) return 0;
   for (const i of ausGitter(gitterGeb, x - 2, y - 2, x + 2, y + 2)) { const b = geb[i]; if (x < b.bb[0] - 2 || x > b.bb[2] + 2 || y < b.bb[1] - 2 || y > b.bb[3] + 2) continue;
-    const p = b.k; if (punktInPoly(x, y, p)) return b.i || 1;
-    for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; if (abstandSeg(x, y, p[k], p[k + 1], p[j], p[j + 1])[0] < ROLLER_R) return b.i || 1; } }
+    for (const p of b.kr) { if (punktInPoly(x, y, p)) return b.i || 1;
+    for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; if (abstandSeg(x, y, p[k], p[k + 1], p[j], p[j + 1])[0] < ROLLER_R) return b.i || 1; } } }
   return 0;
 }
 function probeParker(x, y) {
@@ -914,7 +945,7 @@ function probeParker(x, y) {
 }
 function probeStatik(x, y) {
   const r = { rand: kern.length && !punktInPoly(x, y, kern) ? 1 : 0, geb: probeGeb(x, y), mensch: 0, baum: '', szene: 0, deko: 0 };
-  for (const m of menschen) if (Math.hypot(x - m.x, y - m.y) < ROLLER_R + .7) { r.mensch = 1; break; }
+  for (const [ax, ay, bx, by] of menschKoll) if (abstandSeg(x, y, ax, ay, bx, by)[0] < ROLLER_R + .7) { r.mensch = 1; break; }
   for (const i of ausGitter(gitterBaum, x - 8, y - 8, x + 8, y + 8)) { const b = baeume[i]; if (Math.hypot(x - b[0], y - b[1]) < b[2]) { r.baum = b[3]; break; } }
   for (const d of V5.dachszenen) if (Math.hypot(x - d.c[0], y - d.c[1]) < (d.j === undefined ? 2.2 * d.g / 3 * 1.35 : 1.1 * d.g)) { r.szene = 1; break; }
   for (const w of wz) { if (w.kuppel && Math.hypot(x - w.kuppel[0], y - w.kuppel[1]) < w.kuppel[2]) r.deko = 1; if (w.turm && Math.max(Math.abs(x - w.turm[0]), Math.abs(y - w.turm[1])) < w.turm[2] / 2) r.deko = 1; }
@@ -922,10 +953,18 @@ function probeStatik(x, y) {
 }
 function probeEcht(x, y) {
   const sv = { x: R.x, y: R.y, vx: R.vx, vy: R.vy, kurs: R.kurs, inKontakt: R.inKontakt, kz: R.kontaktZeit, ls: R.letzterStoss, kol: spiel.kollisionen, w: wackeln, wendet: R.wendet };
-  R.x = x; R.y = y; R.vx = R.vy = 0; R.wendet = true; kollision(1 / 60); const d = Math.hypot(R.x - x, R.y - y);
+  const vx0 = R.vorX, vy0 = R.vorY; R.vorX = undefined; R.x = x; R.y = y; R.vx = R.vy = 0; R.wendet = true; kollision(1 / 60); const d = Math.hypot(R.x - x, R.y - y); R.vorX = vx0; R.vorY = vy0;
   R.x = sv.x; R.y = sv.y; R.vx = sv.vx; R.vy = sv.vy; R.kurs = sv.kurs; R.inKontakt = sv.inKontakt; R.kontaktZeit = sv.kz; R.letzterStoss = sv.ls; spiel.kollisionen = sv.kol; wackeln = sv.w; R.wendet = sv.wendet;
   return d;
 }
+// V6.1 Korr. 13:49: Endlage nach echter kollision() (für den Gebäude-Vollscan) und Passagenzone (nur lesen)
+function probeEchtPos(x, y, kurs) { const sv = { x: R.x, y: R.y, vx: R.vx, vy: R.vy, kurs: R.kurs, inKontakt: R.inKontakt, kz: R.kontaktZeit, ls: R.letzterStoss, kol: spiel.kollisionen, w: wackeln, wendet: R.wendet };
+  const vx0 = R.vorX, vy0 = R.vorY; R.vorX = undefined; R.x = x; R.y = y; R.vx = R.vy = 0; if (kurs != null) R.kurs = kurs; R.wendet = true; kollision(1 / 60); const r = [R.x, R.y]; R.vorX = vx0; R.vorY = vy0;
+  R.x = sv.x; R.y = sv.y; R.vx = sv.vx; R.vy = sv.vy; R.kurs = sv.kurs; R.inKontakt = sv.inKontakt; R.kontaktZeit = sv.kz; R.letzterStoss = sv.ls; spiel.kollisionen = sv.kol; wackeln = sv.w; R.wendet = sv.wendet; return r; }
+spiel.probeEchtPos = probeEchtPos;
+// Testschritt: echte physik() n-mal mit festen Tasten ('up','left','right','down'), synchron; Eingabe wird danach wiederhergestellt
+spiel.simSchritte = (n, tasten) => { const alt = [...eingabe.tasten], sa = eingabe.stickAn; eingabe.stickAn = false; eingabe.tasten.clear(); for (const t of tasten || []) eingabe.tasten.add(t);
+  for (let i = 0; i < n; i++) physik(1 / 60); eingabe.tasten.clear(); for (const t of alt) eingabe.tasten.add(t); eingabe.stickAn = sa; }; spiel.inPassage = (x, y) => inPassage(x, y);
 spiel.inGebRoh = (x, y) => { for (const i of ausGitter(gitterGeb, x, y, x, y)) if (punktInPoly(x, y, geb[i].p)) return geb[i].i; return 0; }; spiel.farbe = () => FARBE;
 spiel.probeStatik = probeStatik; spiel.probeParker = probeParker; spiel.probeEcht = probeEcht; spiel.baumAnzahl = () => baeume.length;
 

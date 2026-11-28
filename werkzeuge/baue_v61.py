@@ -135,6 +135,8 @@ def slots_fuer(s, schritt=6.0):
             cx, cy = a.x + nx * off, a.y + ny * off
             ecken = [(cx + tx * ex + nx * ey, cy + ty * ex + ny * ey) for ex in (-1.95, 1.95) for ey in (-0.85, 0.85)]
             if any(in_geb(x, y) for x, y in ecken + [(cx, cy)]): continue
+            # V6.1 Korr. 13:49: Restbreite vor dem Auto über die GANZE Länge (nicht nur in der Mitte) >= 3,0 m [A] (Roller 1,2 m, KI-Auto 1,7 m)
+            if any(strahl(cx + tx * ex - nx * 0.85, cy + ty * ex - ny * 0.85, -nx, -ny, 12) < 3.0 for ex in (-1.95, -1.0, 0.0, 1.0, 1.95)): continue
             if any(pl.contains(Point(cx, cy)) for pl in PLAETZE): continue
             if auf_korridor(cx, cy, 4.0): continue
             kurs = math.atan2(ty, tx) if seite == 1 else math.atan2(-ty, -tx)
@@ -157,7 +159,35 @@ for q in SLOTS:
 SLOTS = gew
 # ---------- B/C) POIs (OSM, nur Lage und Gattung) ----------
 poi_autos, menschen, poi_info = [], [], []
-PERS_ABST = 2.7
+PERS_ABST = 2.2
+# V6.1 Korr. 13:49 (Selbsttest Alfred): Personen nie im Parkstreifen und nie so, dass der Roller sich zwischen Person, Parker und Wand festfährt [A]:
+#  - Personen stehen in EINER Reihe dicht an der Wand (Mitte 1,45–1,6 m vor der Wand, Lücke zur Wand < 1,0 m, der Roller (1,2 m) passt nicht hinein),
+#  - Nachbarn in der Reihe 2,5 m Mitte zu Mitte (Lücke 1,1 m < 1,2 m: kein Einfahren zwischen zwei Personen),
+#  - Abstand Fußabdruck (0,7 m) zu jedem POI-Auto >= 4,5 m (Platz zum Wenden zwischen Person und Auto); Zufalls- und Gassenslots in diesem Abstand entfallen (kein Einklemmen zwischen Person und Auto).
+PERS_LUFT = 4.5
+def rect_luecke(cx, cy, k, x, y, hl=1.95, hb=0.85):
+    c, s_ = math.cos(k), math.sin(k); dx, dy = x - cx, y - cy; u = dx * c + dy * s_; v = -dx * s_ + dy * c
+    return math.hypot(max(0.0, abs(u) - hl), max(0.0, abs(v) - hb))
+FUSS = unary_union([LineString(pts(s_['p'])) for s_ in D['strassen'] if s_['c'] in ('pedestrian', 'footway')])
+def wand_glatt(x, y, r=3.2, tol=0.3):
+    """Alle Hauskanten im Umkreis r liegen auf EINER Geraden (der Wand hinter der Person), Abweichung <= tol m [A]."""
+    P = Point(x, y); C = P.buffer(r); punkte = []; naechst = None
+    for i in baum_idx.query(C):
+        g = GEB[i]
+        if g.distance(P) > r: continue
+        ring = LineString(g.exterior.coords); cut = ring.intersection(C)
+        for part in getattr(cut, 'geoms', [cut]):
+            if part.is_empty or part.length == 0: continue
+            n = max(2, int(part.length / 0.25)); punkte += [part.interpolate(k / n, normalized=True) for k in range(n + 1)]
+        cs = list(g.exterior.coords)
+        for (ax, ay), (bx, by) in zip(cs, cs[1:]):
+            d = LineString([(ax, ay), (bx, by)]).distance(P)
+            if naechst is None or d < naechst[0]: naechst = (d, ax, ay, bx, by)
+    if naechst is None: return True
+    _, ax, ay, bx, by = naechst; lx, ly = bx - ax, by - ay; ll = math.hypot(lx, ly) or 1
+    return all(abs((q.x - ax) * ly - (q.y - ay) * lx) / ll <= tol for q in punkte)
+def nah_parkplatz(x, y, luft=PERS_LUFT):
+    return any(rect_luecke(q['x'], q['y'], q['k'], x, y) - 0.7 < luft for q in SLOTS if abs(q['x'] - x) < 12 and abs(q['y'] - y) < 12)
 # Personen stehen nie auf der (nominellen) Fahrbahn: Abstand Mitte → Straßenmittellinie >= halbe OSM-Breite (Fahrstraßen und Gassen) [A]
 _FB = [(LineString(pts(s['p'])), s['b'] / 2) for s in D['strassen'] if s['c'] in FAHR]
 _FB_IDX = STRtree([l for l, _ in _FB])
@@ -172,6 +202,10 @@ for q in ERG['poi']:
     info = dict(id=q['id'], t=q['t'], c=[r1(x), r1(y)], auto=False, menschen=0)
     if best and dd < 18:
         poi_autos.append(dict(c=[r1(best['x']), r1(best['y'])], k=round(best['k'], 3), f=int(h('pf', q['id']) * 8))); info['auto'] = True; best['belegt'] = True
+    poi_info.append(info)
+# V6.1 Korr. 13:49: Menschen erst NACH allen POI-Autos setzen (vorher konnte ein späteres POI-Auto neben eine schon gesetzte Gruppe fallen)
+for q, info in zip([q for q in ERG['poi'] if im_kern(*p(q['lat'], q['lon']))], poi_info):
+    x, y = p(q['lat'], q['lon'])
     if q['t'] in ('bar', 'cafe', 'restaurant'):
         # V6.1: 2–4 Menschen auf dem Gehweg/Platz vor dem Lokal. Fußabdruck 0,7 m Radius (Schultern, Arme), Mindestabstand der Fußabdrücke 0,6 m
         # (Mittelpunkte >= 2,0 m), nie im Gebäudeumriss (>= 1,0 m Abstand zur Wand), nicht unter einem POI-Auto [A]
@@ -179,24 +213,66 @@ for q in ERG['poi']:
         bl = min(cand, key=lambda s: LineString(pts(s['p'])).distance(Point(x, y)))
         L = LineString(pts(bl['p'])); a = L.interpolate(L.project(Point(x, y))); vx, vy = x - a.x, y - a.y; l = math.hypot(vx, vy) or 1; vx /= l; vy /= l
         wand = strahl(a.x, a.y, vx, vy, 14); tx, ty = -vy, vx
+        n = 2 + int(h('m', q['id']) * 3); gew_m = 0
         if wand <= 14:
-            n = 2 + int(h('m', q['id']) * 3)
             kandidaten = []
-            for ds in (1.5, 1.9, 2.5, 3.1, 3.8, 4.5):
+            for ds in (1.45, 1.6):
                 for k in range(-14, 15):
                     along = k * 0.5
                     kandidaten.append((abs(along) + ds * .3 + h('mp', q['id'], k, ds) * .2, a.x + vx * (wand - ds) + tx * along, a.y + vy * (wand - ds) + ty * along))
-            kandidaten.sort(); gew_m = 0
+            kandidaten.sort()
             for _, mx, my in kandidaten:
                 if gew_m >= n: break
                 if in_geb(mx, my, 1.25) or not im_kern(mx, my, 4) or auf_fahrbahn(mx, my): continue
+                if strahl(mx, my, vx, vy, 3) > 1.7: continue  # Wand direkt dahinter (Lücke < 1,0 m)
+                if any(not (1.0 <= strahl(mx + tx * o_, my + ty * o_, vx, vy, 4) <= 2.0) for o_ in (-2.5, -1.25, 1.25, 2.5)): continue  # Wand glatt (keine Nische, Ecke, Einfahrt neben der Person)
+                if not wand_glatt(mx, my): continue  # keine Hausecke im Umkreis von 3,2 m außer der geraden Wand dahinter
                 if any(math.hypot(mx - o['c'][0], my - o['c'][1]) < PERS_ABST for o in menschen): continue
-                if any(math.hypot(mx - o['c'][0], my - o['c'][1]) < 3.8 for o in poi_autos): continue
+                dmin = min([math.hypot(mx - o['c'][0], my - o['c'][1]) for o in menschen] + [99])
+                if 2.6 < dmin < 5.0: continue  # entweder geschlossene Reihe (Lücke < 1,2 m) oder weit weg (Lücke > 3,6 m), nie eine Tasche dazwischen
+                if any(rect_luecke(o['c'][0], o['c'][1], o['k'], mx, my) - 0.7 < PERS_LUFT for o in poi_autos): continue
                 menschen.append(dict(c=[round(mx, 2), round(my, 2)], k=round(math.atan2(-vy, -vx) + (h('mk', q['id'], gew_m) - .5) * 1.4, 2), f=int(h('mf', q['id'], gew_m) * 6)))
                 info['menschen'] += 1; gew_m += 1
-    poi_info.append(info)
+        # V6.1 Korr. 13:49: reicht die Wandreihe nicht, frei stehende Gruppe auf einem Platz/in der Fußgängerzone vor dem Lokal [A]:
+        # >= 2,6 m von jedem Haus und nur vor einer glatten Wand (Durchfahrt statt Tasche), nicht auf der Fahrbahn, nicht im Madrice-Korridor, >= 4,5 m Luft zu POI-Autos.
+        if gew_m < 2:
+            frei_k = []
+            for gx in range(-14, 15):
+                for gy in range(-14, 15):
+                    mx, my = x + gx, y + gy; r_ = math.hypot(gx, gy)
+                    if r_ < 3 or r_ > 14: continue
+                    frei_k.append((r_ + h('mo', q['id'], gx, gy) * .3, mx, my))
+            frei_k.sort()
+            for _, mx, my in frei_k:
+                if gew_m >= n: break
+                Pm = Point(mx, my)
+                if not (any(pl.contains(Pm) for pl in PLAETZE) or FUSS.distance(Pm) < 2.0): continue
+                if in_geb(mx, my, 2.6) or not im_kern(mx, my, 4) or auf_fahrbahn(mx, my) or auf_korridor(mx, my, 6.0) or not wand_glatt(mx, my, 4.2): continue
+                if any(rect_luecke(o['c'][0], o['c'][1], o['k'], mx, my) - 0.7 < PERS_LUFT for o in poi_autos): continue
+                dmin = min([math.hypot(mx - o['c'][0], my - o['c'][1]) for o in menschen] + [99])
+                if dmin < 2.4 or 2.6 < dmin < 5.0: continue
+                if gew_m > 0 and dmin > 2.6: continue  # Gruppe bleibt geschlossen
+                menschen.append(dict(c=[round(mx, 2), round(my, 2)], k=round(math.atan2(y - my, x - mx) + (h('mk', q['id'], gew_m) - .5) * 1.4, 2), f=int(h('mf', q['id'], gew_m) * 6)))
+                info['menschen'] += 1; gew_m += 1
 # Slots für zufällige Autos (ohne die von POI-Autos belegten); Dichte je Straße [A]: Corso 1 je 25 m, sonst 1 je 140 m
-slots_frei = [[r1(s['x']), r1(s['y']), round(s['k'], 3), 1 if s['corso'] else 0] for s in SLOTS if not s.get('belegt') and all(math.hypot(s['x'] - o['c'][0], s['y'] - o['c'][1]) > 4.2 for o in menschen)]
+slots_frei = [[r1(s['x']), r1(s['y']), round(s['k'], 3), 1 if s['corso'] else 0] for s in SLOTS if not s.get('belegt') and all(rect_luecke(s['x'], s['y'], s['k'], o['c'][0], o['c'][1]) - 0.7 >= PERS_LUFT for o in menschen)]
+# ---------- V6.1 Korr. 13:49: Kollisionsumrisse an echten Durchgängen (tunnel=building_passage) [A] ----------
+# Vorher schaltete das Spiel im Umkreis b/2 + 0,8 m um JEDE Durchgangslinie die Hauskollision ganz ab: Dächer neben dem Bogen und an den
+# Eingängen waren befahrbar. Jetzt: Kollisionsumriss = Haus minus Röhre (genau die gezeichnete Bogenbreite b, flache Enden, 1,5 m über die
+# Fassaden hinaus verlängert). Gezeichnete Dächer bleiben unverändert (Zeichnung nutzt weiter den OSM-Umriss).
+def _roehre(s_):
+    P_ = pts(s_['p']); (ax, ay), (bx, by) = P_[0], P_[1]; (cx, cy), (dx, dy) = P_[-2], P_[-1]
+    l1 = math.hypot(bx - ax, by - ay) or 1; l2 = math.hypot(dx - cx, dy - cy) or 1
+    P_ = [(ax - (bx - ax) / l1 * 1.5, ay - (by - ay) / l1 * 1.5)] + P_ + [(dx + (dx - cx) / l2 * 1.5, dy + (dy - cy) / l2 * 1.5)]
+    return LineString(P_).buffer(s_['b'] / 2, cap_style=2, join_style=2)
+ROEHREN = [(_roehre(s_), LineString(pts(s_['p'])).buffer(s_['b'] / 2, cap_style=2)) for s_ in D['strassen'] if s_.get('d')]
+kgeb = []
+for gi, g in enumerate(GEB):
+    tr = [r_ for r_, kurz in ROEHREN if kurz.intersection(g).area > 0.5]  # nur Häuser, durch die der Durchgang selbst führt (Nachbarn bleiben voll)
+    if not tr: continue
+    rest = g.difference(unary_union(tr))
+    teile = [q_ for q_ in getattr(rest, 'geoms', [rest]) if q_.geom_type == 'Polygon' and q_.area > 0.05]
+    kgeb.append([gi, [[round(v_, 2) for xy in list(q_.exterior.coords)[:-1] for v_ in xy] for q_ in teile]])
 # ---------- Verkehrsnetz: Kanten im Kern mit freier Breite >= 4,8 m [A] (keine Gassen) ----------
 kanten_ok = []
 for i, e in enumerate(D['graph']['kanten']):
@@ -253,7 +329,7 @@ for ei, e in enumerate(KA):
             if in_geb(px, py) or strahl(px, py, nx, ny, 3) < AUTO_B / 2 + 0.1 or strahl(px, py, -nx, -ny, 3) < AUTO_B / 2 + 0.1: ok = False; break
         if not ok: continue
         if any(math.hypot(g[0] - cx, g[1] - cy) < 10 for g in gassen_slots): continue
-        if any(math.hypot(o['c'][0] - cx, o['c'][1] - cy) < 4.2 for o in menschen): continue
+        if any(rect_luecke(cx, cy, math.atan2(ty, tx), o['c'][0], o['c'][1]) - 0.7 < PERS_LUFT for o in menschen): continue
         gassen_slots.append([r1(cx), r1(cy), round(math.atan2(ty, tx), 3), ei, round(W, 1)])
 # Ziele, die nach jedem Neustart erreichbar bleiben müssen [A]: Start (Strada Comunale Delfino), Orte (Werkstatt), Bars/Geschäfte (POI), Plätze
 def naechster_knoten(x, y):
@@ -358,7 +434,7 @@ out = dict(meta=dict(stand='V6.1', quellen='OSM-Auszug 2026-10-27 (Gebäude, Str
                      dichte='Zufallsparker [A]: Corso und Viale Antonio Gramsci 1 je 25 m, sonst 1 je 140 m. Keine Parker auf dem Korridor Delfino–Madrice/Accursio–Piazza Duomo–Via Belvedere–Piazza Baldi [T t953u]. Gassenparker nur abseits dieses Korridors und nur wenn alle Ziele erreichbar bleiben',
                      vegetation='OSM natural=tree an echter Lage; übrige Vegetation generiert (Seed fest); Umland Wein/Oliven generiert nach [T] t944u; kein Luftbild'),
            kern=[r1(v) for xy in list(kern.exterior.coords)[:-1] for v in xy], kern_flaeche=round(kern.area), start_im_kern=start_im_kern,
-           slots=slots_frei, gassen_slots=gassen_slots, orte=orte_v6, kante_im_kern=kante_im_kern, ziele=ziele, startknoten=startknoten, auto_mass=[AUTO_L, AUTO_B], poi_autos=poi_autos, menschen=menschen, pois=poi_info, verkehr=kanten_ok,
+           kgeb=kgeb, slots=slots_frei, gassen_slots=gassen_slots, orte=orte_v6, kante_im_kern=kante_im_kern, ziele=ziele, startknoten=startknoten, auto_mass=[AUTO_L, AUTO_B], poi_autos=poi_autos, menschen=menschen, pois=poi_info, verkehr=kanten_ok,
            baeume_osm=osm_baeume, baeume_gen=gen, dachszenen=dach, osm_baeume_ausgeblendet=ausgeblendet, kern_erweitert_kanten=gekappt_kanten, kern_erweitert_stuecke=gekappt, rand_variante=VARIANTE, rand_luecken=rand_luecken_K, rand_sperren=rand_sperren)
 open(os.path.join(HIER, '..', 'daten', 'sambuca_v61.js' if VARIANTE == 'K' else 'sambuca_v61s.js'), 'w').write('window.SAMBUCA_V61=' + json.dumps(out, separators=(',', ':'), ensure_ascii=False) + ';\n')
 print('Gassenslots %d auf %d Kanten | Ziele %d, davon im Grundnetz erreichbar %d' % (len(gassen_slots), len(set(g[3] for g in gassen_slots)), len(ziele), sum(z['basis'] for z in ziele)))
