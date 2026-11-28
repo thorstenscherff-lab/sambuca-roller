@@ -5,7 +5,7 @@ Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz
 ## Was ist neu in Testversion 6
 - **Sichtbarkeit:** Menschen sind größer gezeichnet und haben eine dunkle Kontur. Dachszenen sind etwas größer und sitzen auf einer Kontrastplatte. Die Dächer selbst sind unverändert.
 - **Zoom:** Im Stand Faktor 1,55 (V5: 1,35), bei Höchsttempo 0,82 (V5: 0,66). Begründung im Ordner `test/zoom_begruendung.md`.
-- **Motorengeräusch:** Synthetischer 50-ccm-Zweitakter (Leerlauf ca. 30 Hz, Volllast ca. 125 Hz, CVT). Keine fremde Aufnahme. Quellen in `test/quellen_rollersound.md`.
+- **Motorengeräusch (Korrektur 6.1):** Synthetischer 50-ccm-Zweitakter aus diskreten Zündimpulsen mit Zeit-Jitter und Auspuff-Resonanzen (`js/roller_sound.js`, CVT-Drehzahlmodell, Leerlauf ca. 1.850/min). Standard ist Variante A. Variante B (kernig, für getunte Roller vorgemerkt) lässt sich mit `?ton=b` wählen. Entscheidung [T t971u, 28.11.2026 12:31]. Keine fremde Aufnahme. Quellen in `test/quellen_rollersound.md`.
 - **Orte:** Zusätzlich eine neutrale Stecknadel „Polizia Municipale“ und eine zweite „Werkstatt“ (Gattungsnamen, kein Wappen, keine Firma). Die Lage folgt zwei OSM-Gebäuden.
 - **Viale Antonio Gramsci:** wie der Corso dichtere Parker und mehr Verkehr (die Straße entspricht in der Lage der SP 69, der Name SP 69 steht nicht in OSM und wird nicht ins Spiel geschrieben).
 - **Korridor vom Start zur Piazza Baldi Centellis:** über Via Accursio Miraglia, Strada Comunale Madrice, Piazza Duomo und Via Belvedere stehen keine Zufallsparker.

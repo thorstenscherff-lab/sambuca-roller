@@ -826,53 +826,29 @@ $('neustart').addEventListener('click', () => neustart());
 ['gesturestart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
 
-// ---------- V6: 50-ccm-Zweitakt-Roller, selbst synthetisiert (keine Tondatei, keine fremde Aufnahme) ----------
-// Quellen der Zahlen (Werkstatt-Handbücher, nicht der Klang): Vespa ET2 50 / LX50 2T / S 50 2T, Leerlauf 1.800 ± 100/min,
-// Nennleistung S 50 2T 3,2 kW bei 7.500/min. Einzylinder-Zweitakter: eine Zündung je Umdrehung → Leerlauf ≈ 30 Hz, Volllast ≈ 125 Hz.
-// Klang [A]: Auspuff-Impulse (schmaler Puls + Resonanz), im Leerlauf gelegentliches Aussetzer („four-stroking“),
-// leichte Unregelmäßigkeit, CVT (Drehzahl folgt primär dem Gas, nicht linear der Geschwindigkeit). V5 klang nach Drohne, weil
-// Sägezahn+Suboktav-Rechteck durch einen weiten Tiefpass liefen und die Tonhöhe der Geschwindigkeit folgte.
-const ton = spiel.ton = { status: 'aus', drehzahl: 0, frequenz: 0, aufheulen: false, an: true };
-let AC = null, tonKnoten = null;
+// ---------- Rollersound (Korrektur 6.1): 50-ccm-Zweitakt-Roller, selbst synthetisiert (keine Tondatei, keine fremde Aufnahme) ----------
+// Entscheidung [T t971u, 28.11.2026 12:31, laut Alfreds Weitergabe]: Variante A ist der Standardton des eigenen Rollers, B bleibt für getunte Roller
+// wählbar (?ton=b), Variante C und der V6-Ton sind entfernt. Der Klangkern steht in js/roller_sound.js (diskrete Zündimpulse mit Zeit-Jitter,
+// Resonatorbank für Auspuff/Topf, Aussetzer und Knallen im Schiebebetrieb; läuft als AudioWorklet, Ersatz ScriptProcessor).
+// Drehzahlquellen (Werkstatt-Handbücher, nicht der Klang): Vespa ET2 50 / LX50 2T, Leerlauf 1.800 ± 100/min.
+const ton = spiel.ton = { status: 'aus', drehzahl: 0, frequenz: 0, aufheulen: false, an: true, variante: /[?&]ton=b(&|$)/i.test(location.search) ? 'B' : 'A', art: '', fehler: '' };
+let AC = null, tonMotor = null, tonLaedt = false;
 function tonStarten() {
-  if (AC || !ton.an) { if (AC && AC.state === 'suspended') AC.resume(); return; }
-  const K = window.AudioContext || window.webkitAudioContext; if (!K) { ton.status = 'nicht unterstützt'; return; }
-  AC = new K();
-  const o1 = AC.createOscillator(), oHalb = AC.createOscillator();
-  o1.type = 'triangle'; oHalb.type = 'triangle'; // Grundimpuls, kein Sägezahn-Drohne
-  const pul = AC.createBiquadFilter(); pul.type = 'bandpass'; pul.Q.value = 7; // Auspuffrohr-Resonanz
-  const hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80; hp.Q.value = .7;
-  const g1 = AC.createGain(), gHalb = AC.createGain(), mg = AC.createGain();
-  const n = AC.createBufferSource(), buf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  n.buffer = buf; n.loop = true;
-  const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.4; // mechanisches Klappern / Nadel
-  const gn = AC.createGain();
-  o1.connect(g1); oHalb.connect(gHalb); gHalb.connect(g1); g1.connect(pul); pul.connect(hp);
-  n.connect(bp); bp.connect(gn); gn.connect(hp); hp.connect(mg); mg.connect(AC.destination);
-  mg.gain.value = 0; o1.start(); oHalb.start(); n.start();
-  tonKnoten = { o1, oHalb, pul, hp, mg, gn, bp, g1, gHalb }; ton.status = AC.state;
-  AC.onstatechange = () => { ton.status = AC.state; };
+  if (AC && AC.state === 'suspended') AC.resume();
+  if (AC || tonLaedt || !ton.an) return;
+  const K = window.AudioContext || window.webkitAudioContext; if (!K || !window.RollerSound) { ton.status = 'nicht unterstützt'; return; }
+  tonLaedt = true; AC = new K(); AC.onstatechange = () => { ton.status = AC.state; }; ton.status = AC.state;
+  window.RollerSound.erstelle(AC, { variante: ton.variante, lautstaerke: ton.an ? 1 : 0 }).then((m) => { tonMotor = m; ton.art = m.art; ton.fehler = m.fehler || ''; })
+    .catch((e) => { ton.fehler = String(e); ton.status = 'Fehler'; }).finally(() => { tonLaedt = false; });
 }
+let tonAnAlt = true;
 function tonAktualisieren(dt) {
-  if (!AC || !tonKnoten) return;
+  if (!AC || !tonMotor) return;
   const v = Math.abs(R.v), gasStick = eingabe.stickAn ? Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY)) : 0, gasTaste = eingabe.tasten.has('up') ? 1 : 0;
   const gas = Math.max(gasStick, gasTaste);
-  // CVT [A]: Gas setzt die Solldrehzahl, Tempo nur schwach; im Stand ohne Gas = Leerlauf
-  const ziel = ton.aufheulen ? 1 : Math.min(1, (gas < .04 && v < .6) ? 0 : (.18 + .62 * Math.max(gas, .2 * Math.min(1, v / VMAX_STRASSE)) + .2 * gas));
-  ton.drehzahl += (ziel - ton.drehzahl) * Math.min(1, dt * (ziel > ton.drehzahl ? (ton.aufheulen ? 8 : 6) : 2.2));
-  const r = ton.drehzahl, t = AC.currentTime, k = tonKnoten;
-  const f = 30 + r * 100 + Math.sin(t * 17) * (1.2 + (1 - r) * 2.2); // 30–130 Hz plus Unruhe
-  ton.frequenz = f;
-  k.o1.frequency.setTargetAtTime(f, t, .025);
-  k.oHalb.frequency.setTargetAtTime(Math.max(12, f / 2), t, .025); // Leerlauf-Aussetzer (jeder zweite Takt)
-  k.gHalb.gain.setTargetAtTime(.55 * (1 - r) + .08, t, .05);
-  k.g1.gain.setTargetAtTime(.7 + r * .35, t, .05);
-  k.pul.frequency.setTargetAtTime(140 + r * 420, t, .05); // Resonanz wandert mit
-  k.pul.Q.setTargetAtTime(5 + r * 3, t, .08);
-  k.bp.frequency.setTargetAtTime(1800 + r * 1400, t, .05);
-  k.gn.gain.setTargetAtTime(.08 + r * .18, t, .05);
-  k.mg.gain.setTargetAtTime(ton.an ? .55 + r * .7 : 0, t, .05); // Nachverstärkung, Bandpass ist leise; Ziel Spitze < 1
+  tonMotor.setze({ gas, tempo: Math.min(1, v / VMAX_STRASSE), aufheulen: ton.aufheulen && gas < .04 });
+  if (tonAnAlt !== ton.an) { tonAnAlt = ton.an; tonMotor.lautstaerke(ton.an ? 1 : 0); }
+  ton.drehzahl = tonMotor.drehzahl; ton.frequenz = tonMotor.drehzahl / 60;
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach((n) => window.addEventListener(n, tonStarten, { passive: true }));
 // Knopf „Motor aufheulen“ (links unten, getrennt vom Stick rechts). Tastatur: H halten.
