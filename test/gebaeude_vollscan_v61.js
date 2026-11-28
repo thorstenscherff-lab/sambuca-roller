@@ -17,11 +17,11 @@ const { chromium } = require('playwright');
     const kern = S.v5().kern; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < kern.length; i += 2) { x0 = Math.min(x0, kern[i]); x1 = Math.max(x1, kern[i]); y0 = Math.min(y0, kern[i + 1]); y1 = Math.max(y1, kern[i + 1]); }
     const NX = Math.ceil((x1 - x0) / RAST) + 2, NY = Math.ceil((y1 - y0) / RAST) + 2, ges = new Uint8Array(NX * NY), zell = (x, y) => Math.floor((x - x0) / RAST) + 1 + (Math.floor((y - y0) / RAST) + 1) * NX;
     const st = [S.probeEchtPos(D.start[0], D.start[1], 0)]; ges[zell(st[0][0], st[0][1])] = 1; let n = 1;
-    const dirs = []; for (let k = 0; k < 8; k++) dirs.push([Math.cos(k * Math.PI / 4) * .25, Math.sin(k * Math.PI / 4) * .25]);
+    const dirs = []; for (let k = 0; k < 8; k++) dirs.push([Math.cos(k * Math.PI / 4) * .25, Math.sin(k * Math.PI / 4) * .25, k * Math.PI / 4]); // Kurs = Fahrtrichtung (Rollerkörper aus Kreisen)
     const dach = new Map();
     while (st.length) { const [x, y] = st.pop();
       const gi = S.inGebRoh(x, y); if (gi && !echtePassage(x, y)) { const e = dach.get(gi) || { id: gi, zellen: 0, passagenzone: 0, bsp: [+x.toFixed(2), +y.toFixed(2)] }; e.zellen++; if (S.inPassage(x, y)) e.passagenzone++; dach.set(gi, e); }
-      for (const [dx, dy] of dirs) { let q = S.probeEchtPos(x + dx, y + dy, 0); q = S.probeEchtPos(q[0] + dx, q[1] + dy, 0); const z = zell(q[0], q[1]); if (z < 0 || z >= ges.length || ges[z]) continue; ges[z] = 1; n++; st.push(q); } }
+      for (const [dx, dy, ku] of dirs) { let q = S.probeEchtPos(x + dx, y + dy, ku); q = S.probeEchtPos(q[0] + dx, q[1] + dy, ku); const z = zell(q[0], q[1]); if (z < 0 || z >= ges.length || ges[z]) continue; ges[z] = 1; n++; st.push(q); } }
     const liste = [...dach.values()].map((e) => ({ id: e.id, m2: e.zellen * RAST * RAST, m2_passagenzone: e.passagenzone * RAST * RAST, m2_ohne_kollision: (e.zellen - e.passagenzone) * RAST * RAST, bsp: e.bsp })).sort((a, b) => b.m2 - a.m2);
     return { gebaeude: G.length, erreichte_zellen: n, erreichte_m2: n * RAST * RAST, befahrbar: liste.length, m2: liste.reduce((a, x) => a + x.m2, 0), m2_passagenzone: liste.reduce((a, x) => a + x.m2_passagenzone, 0), m2_ohne_kollision: liste.reduce((a, x) => a + x.m2_ohne_kollision, 0), sekunden: Math.round((performance.now() - t0) / 1000), liste };
   });
