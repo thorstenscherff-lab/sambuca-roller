@@ -974,6 +974,8 @@ function probeEchtPos(x, y, kurs) { const sv = { x: R.x, y: R.y, vx: R.vx, vy: R
   const vx0 = R.vorX, vy0 = R.vorY; R.vorX = undefined; R.x = x; R.y = y; R.vx = R.vy = 0; if (kurs != null) R.kurs = kurs; R.wendet = true; kollision(1 / 60); const r = [R.x, R.y]; R.vorX = vx0; R.vorY = vy0;
   R.x = sv.x; R.y = sv.y; R.vx = sv.vx; R.vy = sv.vy; R.kurs = sv.kurs; R.inKontakt = sv.inKontakt; R.kontaktZeit = sv.kz; R.letzterStoss = sv.ls; spiel.kollisionen = sv.kol; wackeln = sv.w; R.wendet = sv.wendet; return r; }
 spiel.probeEchtPos = probeEchtPos;
+// V6.1 Korr. 17:55: Testschritt nur für den Verkehr (echte autosBewegen(), synchron, n x 1/60 s); ändert kein Spielverhalten
+spiel.verkehrSchritte = (n) => { for (let i = 0; i < n; i++) autosBewegen(1 / 60); };
 // Testschritt: echte physik() n-mal mit festen Tasten ('up','left','right','down'), synchron; Eingabe wird danach wiederhergestellt
 spiel.simSchritte = (n, tasten) => { const alt = [...eingabe.tasten], sa = eingabe.stickAn; eingabe.stickAn = false; eingabe.tasten.clear(); for (const t of tasten || []) eingabe.tasten.add(t);
   for (let i = 0; i < n; i++) physik(1 / 60); eingabe.tasten.clear(); for (const t of alt) eingabe.tasten.add(t); eingabe.stickAn = sa; }; spiel.inPassage = (x, y) => inPassage(x, y);
