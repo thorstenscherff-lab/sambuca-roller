@@ -613,9 +613,27 @@ function muenzePlatzFrei(x, y) {
   if (inParkerFlache(x, y, MUENZE.abParker)) return false;
   return true;
 }
+let gitterKante = null, gitterKanteZ = 8;
+function kanteGitterBauen() {
+  const G = D.graph, Z = gitterKanteZ, zell = new Map();
+  const set = (ix, iy, i) => { const k = ix + ',' + iy; const a = zell.get(k); if (a) { if (a[a.length - 1] !== i) a.push(i); } else zell.set(k, [i]); };
+  for (let i = 0; i < G.kanten.length; i++) {
+    if (V5.kante_im_kern && !V5.kante_im_kern[i]) continue; const p = G.kanten[i].p;
+    for (let k = 0; k < p.length - 2; k += 2) {
+      const ax = p[k], ay = p[k + 1], bx = p[k + 2], by = p[k + 3];
+      const x0 = Math.floor(Math.min(ax, bx) / Z) - 1, x1 = Math.floor(Math.max(ax, bx) / Z) + 1;
+      const y0 = Math.floor(Math.min(ay, by) / Z) - 1, y1 = Math.floor(Math.max(ay, by) / Z) + 1;
+      for (let iy = y0; iy <= y1; iy++) for (let ix = x0; ix <= x1; ix++) set(ix, iy, i);
+    }
+  }
+  gitterKante = zell;
+}
 function kanteAn(x, y) {
-  const G = D.graph; let best = 1.6, ei = -1;
-  for (let i = 0; i < G.kanten.length; i++) { if (V5.kante_im_kern && !V5.kante_im_kern[i]) continue; const p = G.kanten[i].p;
+  if (!gitterKante) kanteGitterBauen();
+  const G = D.graph, Z = gitterKanteZ, ix = Math.floor(x / Z), iy = Math.floor(y / Z);
+  const cand = gitterKante.get(ix + ',' + iy); if (!cand) return -1;
+  let best = 1.6, ei = -1;
+  for (const i of cand) { const p = G.kanten[i].p;
     for (let k = 0; k < p.length - 2; k += 2) { const d = abstandSeg(x, y, p[k], p[k + 1], p[k + 2], p[k + 3])[0]; if (d < best) { best = d; ei = i; } } }
   return ei;
 }
@@ -655,6 +673,7 @@ function fahrGitterBauen() {
   const Z = .5, bb = kernBB, x0 = bb[0] - 2, y0 = bb[1] - 2, x1 = bb[2] + 2, y1 = bb[3] + 2;
   const nx = Math.ceil((x1 - x0) / Z) + 1, ny = Math.ceil((y1 - y0) / Z) + 1, basis = new Uint8Array(nx * ny);
   const malen = (s, halb) => {
+    const halb2 = halb * halb;
     for (let k = 0; k < s.p.length - 2; k += 2) {
       const ax = s.p[k], ay = s.p[k + 1], bx = s.p[k + 2], by = s.p[k + 3], L = Math.hypot(bx - ax, by - ay) || 1, n = Math.ceil(L / (Z * .5));
       const r = Math.ceil((halb + .15) / Z);
@@ -663,16 +682,17 @@ function fahrGitterBauen() {
         const ix = Math.floor((x - x0) / Z), iy = Math.floor((y - y0) / Z);
         for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
           const jx = ix + dx, jy = iy + dy; if (jx < 0 || jy < 0 || jx >= nx || jy >= ny) continue;
-          const xx = x0 + (jx + .5) * Z, yy = y0 + (jy + .5) * Z;
-          if (Math.hypot(xx - x, yy - y) <= halb && imKern(xx, yy)) basis[jy * nx + jx] = 1;
+          const xx = x0 + (jx + .5) * Z, yy = y0 + (jy + .5) * Z, ddx = xx - x, ddy = yy - y;
+          if (ddx * ddx + ddy * ddy <= halb2) basis[jy * nx + jx] = 1;
         }
       }
     }
   };
   for (const s of str) { if (s.d) malen(s, s.b / 2 + .6); else if (FAHR_KLASSEN.has(s.c)) malen(s, fahrbahnHalbe(s)); }
+  // imKern erst hier (nicht in jedem Stempel), Ergebnis identisch
   for (let i = 0; i < basis.length; i++) if (basis[i]) {
     const xx = x0 + ((i % nx) + .5) * Z, yy = y0 + (Math.floor(i / nx) + .5) * Z;
-    if ((spiel.inGebRoh(xx, yy) && !inPassage(xx, yy)) || abstandGeb(xx, yy) < .55) basis[i] = 0;
+    if (!imKern(xx, yy) || (spiel.inGebRoh(xx, yy) && !inPassage(xx, yy)) || abstandGeb(xx, yy) < .55) basis[i] = 0;
   }
   fahrG = { x0, y0, z: Z, nx, ny, basis };
   spiel.fahrGitterZellen = basis.reduce((a, v) => a + v, 0);
