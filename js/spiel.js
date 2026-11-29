@@ -575,7 +575,11 @@ function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: 
 // gewählten Abschnitten etwa alle 30 m eine Münze, auf der gesamten Achse im Schnitt eine je 360 m. Eine kurze Fahrt
 // auf dem Corso (~710 m) trifft typischerweise mehrere. Eigener Zufallsstrom aus ?seed= (Parken und Verkehr unverändert).
 // Respawn 25 s [A]: lang genug, dass eine Kehrtwende nicht sofort dieselbe Münze erneut zählt, kurz genug für eine Runde.
-const MUENZE = { anzahl: 60, abstand: 30, radius: .32, sammeln: .95, wert: 1, respawn: 25, abGeb: 1.4, abMensch: 2.2, abParker: 2.0, abPassage: 2.5, abStart: 6, raster: 2, freiParker: 2.0 };
+const MUENZE = { anzahl: 60, abstand: 30, radius: .32, sicht: 1.15, sammeln: 1.35, wert: 1, respawn: 25, abGeb: 1.4, abMensch: 2.2, abParker: 2.0, abPassage: 2.5, abStart: 6, raster: 2, freiParker: 2.0 };
+// sicht 1,15 m [A][T t1011u 29.11.2026]: nur Zeichnung, Platzierungsradius bleibt 0,32 m (Kandidaten und 200-Seed-Lagen unverändert).
+// Standardzoom = Zoom-Stand 1,55 auf 390×844 (Basis 8,125 px/m, z = 12,59 px/m) → Durchmesser 29,0 px (Richtwert ≥ 18–22 px, bewusst darüber: „viel größer“, ohne Suchen erkennbar).
+// Fahrzoom ≈ 1,0 (typisch 40 km/h): 18,7 px. Vmax-Zoom 0,82: 15,3 px. Bisher 0,32 m → 8,1 px (Stand) / 5,2 px (Basis), im Kurzbeleg „ca. 6 px“.
+// sammeln 1,35 m [A]: Aufnahme, wenn der Rollermittelpunkt die sichtbare Scheibe erreicht (sicht 1,15 + 0,20 m). Bisher 0,95 m bei 0,32-m-Scheibe; bei der neuen Größe würde 0,95 m erst deutlich innerhalb der Scheibe sammeln.
 const FAHR_KLASSEN = new Set(['secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service']);
 let muenzen = [], muenzeKand = [];
 spiel.geld = 0; spiel.gesammelt = 0; spiel.zeit = 0; spiel.muenzen = muenzen; spiel.muenzeRegeln = MUENZE;
@@ -785,13 +789,21 @@ function muenzenTick(dt) {
   }
 }
 function zeichneMuenze(m) {
-  const t = spiel.zeit || 0, wob = Math.sin(t * 4 + m.ph) * .02;
+  const t = spiel.zeit || 0, ph = m.ph || 0;
+  const puls = 1 + Math.sin(t * 3.1 + ph) * 0.05;          // dezentes Pulsieren ±5 %
+  const funk = 0.55 + 0.45 * Math.max(0, Math.sin(t * 5.6 + ph * 1.8));
+  const r = MUENZE.sicht * puls;
   ctx.save(); ctx.translate(m.x, m.y);
-  ctx.fillStyle = 'rgba(20,14,8,.4)'; ctx.beginPath(); ctx.ellipse(.08, .1, .30, .20, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = '#e6c34a'; ctx.beginPath(); ctx.arc(0, 0, MUENZE.radius + wob, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#8a6a1a'; ctx.lineWidth = .05; ctx.stroke();
-  ctx.fillStyle = '#f6e27a'; ctx.beginPath(); ctx.arc(-.08, -.08, .11, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(0, 0, .17, 0, 7); ctx.strokeStyle = '#c9a227'; ctx.lineWidth = .055; ctx.stroke();
+  ctx.fillStyle = 'rgba(16,10,6,.48)'; ctx.beginPath(); ctx.ellipse(r * .22, r * .28, r * .92, r * .58, .15, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fillStyle = '#2a1a08'; ctx.fill();           // dunkler Rand, Kontrast gegen Beige/Asphalt/Dach
+  ctx.beginPath(); ctx.arc(0, 0, r * .84, 0, 7);
+  const krop = ctx.createRadialGradient(-r * .22, -r * .25, r * .05, 0, 0, r);
+  krop.addColorStop(0, '#ffe47a'); krop.addColorStop(.45, '#e8b42a'); krop.addColorStop(1, '#c48418');
+  ctx.fillStyle = krop; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, r * .58, 0, 7); ctx.strokeStyle = '#8a5810'; ctx.lineWidth = r * .07; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,248,220,' + (0.55 + 0.4 * funk).toFixed(3) + ')';
+  ctx.beginPath(); ctx.ellipse(-r * .28, -r * .30, r * .26, r * .16, -.55, 0, 7); ctx.fill();
+  if (funk > 0.75) { ctx.fillStyle = '#fffef6'; ctx.beginPath(); ctx.arc(r * .20, -r * .16, r * .055, 0, 7); ctx.fill(); }
   ctx.restore();
 }
 spiel.aufFahrbahn = (x, y, r) => !!aufFahrbahn(x, y, r); spiel.muenzePlatzFrei = (x, y) => muenzePlatzFrei(x, y);
