@@ -9,6 +9,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#1f1c1e;color:#f6ecd
 #strasse:empty{display:none}
 #tacho{position:absolute;top:calc(80px + env(safe-area-inset-top));left:10px;background:rgba(31,28,30,.78);padding:4px 10px;border-radius:10px;font-variant-numeric:tabular-nums}
 #kmh{font-size:22px;font-weight:800}#tacho small{font-size:11px;margin-left:3px;opacity:.8}
+#geld{position:absolute;top:calc(122px + env(safe-area-inset-top));left:10px;background:rgba(31,28,30,.78);padding:4px 10px;border-radius:10px;font-variant-numeric:tabular-nums;border:1px solid rgba(230,195,74,.55)}
+#euro{font-size:22px;font-weight:800;color:#f6e27a}#geld small{font-size:11px;margin-left:3px;opacity:.85;color:#f6e27a}
 #mini{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;width:116px;height:116px;border-radius:50%;border:3px solid #f6ecd6;background:#3c372f;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 #fps{position:absolute;top:calc(132px + env(safe-area-inset-top));right:10px;font-size:11px;line-height:1.3;text-align:right;opacity:.85;text-shadow:0 0 3px #000;font-variant-numeric:tabular-nums}
 /* V3 (t934u): Steuerung rechts. Touchfeld rechte 60 % (hoch) bzw. rechte Hälfte (quer), Stick ruht unten rechts im sicheren Bereich */

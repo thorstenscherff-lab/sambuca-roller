@@ -1,9 +1,9 @@
-/* Sambuca Roller, Testversion 4. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Testversion 6.2. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
 const T0 = performance.now();
-const VERSION = 'v6.1-test';
+const VERSION = 'v6.2-test';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -86,6 +86,7 @@ function vorbereiten() {
     D.orte = alt.concat(V5.orte.filter((o) => !alt.some((a) => Math.hypot(a.c[0] - o.c[0], a.c[1] - o.c[1]) < 4)));
   }
   baeumeSaeen();
+  muenzenKandBauen();
 }
 // Dachrahmen: Umriss gedreht auf die Traufrichtung a (x entlang First, y quer), Bereich in Metern
 function dachRahmen(b, bb) {
@@ -519,6 +520,7 @@ function weltVerteilen(sd) {
   // nicht in die Kerbe zwischen zwei Personen gedrückt wird und dort klemmt. Einzelne Personen bleiben Kreise (0,7 m) [A].
   menschKollBauen();
   spiel.parker = parker; spiel.menschen = menschen;
+  muenzenVerteilen();
 }
 function menschKollBauen() { menschKoll = menschen.map((m) => [m.x, m.y, m.x, m.y]);
   for (let i = 0; i < menschen.length; i++) for (let j = i + 1; j < menschen.length; j++) { const u = menschen[i], v = menschen[j]; if (Math.hypot(u.x - v.x, u.y - v.y) < 2.8) menschKoll.push([u.x, u.y, v.x, v.y]); }
@@ -564,8 +566,217 @@ function zeichneMensch(m) {
 
 // ---------- Roller ----------
 const R = spiel.roller = { x: 0, y: 0, kurs: 0, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0, aufStrasse: true, strasse: '' };
-function neustart(sd) { weltVerteilen(sd ?? (Date.now() ^ Math.floor(Math.random() * 1e9))); autosStart(); rollerStart(); }
+function neustart(sd) { weltVerteilen(sd ?? (Date.now() ^ Math.floor(Math.random() * 1e9))); autosStart(); rollerStart(); muenzenNeustart(); }
 function rollerStart() { const [x, y] = D.start; Object.assign(R, { x, y, kurs: D.startkurs ?? -2.25, vx: 0, vy: 0, lenk: 0, delta: 0, v: 0 }); }
+
+// ---------- V6.2 Schritt 1: Münzen auf der Fahrbahn, Geldanzeige ----------
+// Anzahl und Dichte [A]: 60 Münzen, Mindestabstand 30 m. Im Kern liegen 21,7 km befahrbare Achse; eine volle Belegung
+// (eine Münze alle 30 m) wären ~700 Stück und für Schritt 1 zu viel (Überladung, Bildrate). 60 Stück ergeben auf den
+// gewählten Abschnitten etwa alle 30 m eine Münze, auf der gesamten Achse im Schnitt eine je 360 m. Eine kurze Fahrt
+// auf dem Corso (~710 m) trifft typischerweise mehrere. Eigener Zufallsstrom aus ?seed= (Parken und Verkehr unverändert).
+// Respawn 25 s [A]: lang genug, dass eine Kehrtwende nicht sofort dieselbe Münze erneut zählt, kurz genug für eine Runde.
+const MUENZE = { anzahl: 60, abstand: 30, radius: .32, sammeln: .95, wert: 1, respawn: 25, abGeb: 1.4, abMensch: 2.2, abParker: 2.0, abPassage: 2.5, abStart: 6, raster: 2, freiParker: 2.0 };
+const FAHR_KLASSEN = new Set(['secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service']);
+let muenzen = [], muenzeKand = [];
+spiel.geld = 0; spiel.gesammelt = 0; spiel.zeit = 0; spiel.muenzen = muenzen; spiel.muenzeRegeln = MUENZE;
+
+function fahrbahnHalbe(s) { return s.n === corsoN ? Math.max(.8, (s.b - 1.2) / 2) : s.b / 2; } // Corso: nur dunkler Asphalt, nicht der 0,6-m-Gehwegstreifen innerhalb der OSM-Breite
+function aufFahrbahn(x, y, rad) {
+  const r = rad || 0;
+  for (const i of ausGitter(gitterStr, x - 8, y - 8, x + 8, y + 8)) { const s = str[i]; if (!FAHR_KLASSEN.has(s.c) || s.d) continue;
+    for (let k = 0; k < s.p.length - 2; k += 2) if (abstandSeg(x, y, s.p[k], s.p[k + 1], s.p[k + 2], s.p[k + 3])[0] < fahrbahnHalbe(s) - r) return s; }
+  return null;
+}
+function abstandGeb(x, y) {
+  let best = 99;
+  for (const i of ausGitter(gitterGeb, x - 6, y - 6, x + 6, y + 6)) { const b = geb[i]; if (x < b.bb[0] - 6 || x > b.bb[2] + 6 || y < b.bb[1] - 6 || y > b.bb[3] + 6) continue;
+    for (const p of (b.kr || [b.p])) { if (punktInPoly(x, y, p)) return 0; for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; const d = abstandSeg(x, y, p[k], p[k + 1], p[j], p[j + 1])[0]; if (d < best) best = d; } } }
+  return best;
+}
+function inPassageNah(x, y, extra) {
+  const z = extra || 0;
+  for (const t of passagen) for (let k = 0; k < t.p.length - 2; k += 2) if (abstandSeg(x, y, t.p[k], t.p[k + 1], t.p[k + 2], t.p[k + 3])[0] < t.b / 2 + z) return true;
+  return false;
+}
+function inParkerFlache(x, y, extra) {
+  const r = extra || 0;
+  for (const i of ausGitter(gitterPark, x - 4, y - 4, x + 4, y + 4)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, x, y, 1.95, .85); if (innen || Math.hypot(x - qx, y - qy) < r) return true; }
+  return false;
+}
+function inPersonenFlache(x, y, extra) { const r = 1.05 + (extra || 0); for (const m of menschen) if (Math.hypot(m.x - x, m.y - y) < r) return true; return false; }
+function aufDach(x, y) { const id = spiel.inGebRoh(x, y); return !!(id && !inPassage(x, y)); }
+function muenzePlatzFrei(x, y) {
+  if (!imKern(x, y) || aufDach(x, y) || inPassageNah(x, y, MUENZE.abPassage)) return false;
+  if (!aufFahrbahn(x, y, MUENZE.radius)) return false;
+  if (abstandGeb(x, y) < MUENZE.abGeb) return false;
+  if (inPersonenFlache(x, y, MUENZE.abMensch - 1.05)) return false;
+  if (inParkerFlache(x, y, MUENZE.abParker)) return false;
+  return true;
+}
+function kanteAn(x, y) {
+  const G = D.graph; let best = 1.6, ei = -1;
+  for (let i = 0; i < G.kanten.length; i++) { if (V5.kante_im_kern && !V5.kante_im_kern[i]) continue; const p = G.kanten[i].p;
+    for (let k = 0; k < p.length - 2; k += 2) { const d = abstandSeg(x, y, p[k], p[k + 1], p[k + 2], p[k + 3])[0]; if (d < best) { best = d; ei = i; } } }
+  return ei;
+}
+function kantenVomStart(gesperrt) {
+  const G = D.graph;
+  if (!nachbarnKern) { nachbarnKern = G.knoten.map(() => []); G.kanten.forEach((e, i) => { if (V5.kante_im_kern[i]) { nachbarnKern[e.a].push([e.b, i]); nachbarnKern[e.b].push([e.a, i]); } }); }
+  const gesehen = new Uint8Array(G.knoten.length), st = [V5.startknoten]; if (V5.startknoten >= 0) gesehen[V5.startknoten] = 1;
+  while (st.length) { const u = st.pop(); for (const [v, i] of nachbarnKern[u]) if (!gesehen[v] && !gesperrt.has(i)) { gesehen[v] = 1; st.push(v); } }
+  const ok = new Uint8Array(G.kanten.length);
+  G.kanten.forEach((e, i) => { if (V5.kante_im_kern[i] && !gesperrt.has(i) && (gesehen[e.a] || gesehen[e.b])) ok[i] = 1; });
+  return ok;
+}
+function muenzenKandBauen() {
+  muenzeKand = [];
+  for (const s of str) {
+    if (!FAHR_KLASSEN.has(s.c) || s.d) continue;
+    for (let k = 0; k < s.p.length - 2; k += 2) {
+      const ax = s.p[k], ay = s.p[k + 1], bx = s.p[k + 2], by = s.p[k + 3], L = Math.hypot(bx - ax, by - ay); if (L < .5) continue;
+      const n = Math.max(1, Math.round(L / MUENZE.raster));
+      for (let j = 0; j <= n; j++) {
+        const f = j / n, x = ax + (bx - ax) * f, y = ay + (by - ay) * f;
+        if (!imKern(x, y) || inPassageNah(x, y, MUENZE.abPassage) || aufDach(x, y)) continue;
+        if (!aufFahrbahn(x, y, MUENZE.radius) || abstandGeb(x, y) < MUENZE.abGeb) continue;
+        const e = kanteAn(x, y); if (e < 0) continue;
+        muenzeKand.push({ x: +x.toFixed(2), y: +y.toFixed(2), e });
+      }
+    }
+  }
+  // doppelte Gitterpunkte (Knoten) zusammenziehen
+  const gesehen = new Set(), roh = muenzeKand; muenzeKand = [];
+  for (const q of roh) { const k = Math.round(q.x * 2) + ',' + Math.round(q.y * 2); if (gesehen.has(k)) continue; gesehen.add(k); muenzeKand.push(q); }
+  spiel.muenzeKandN = muenzeKand.length;
+  fahrGitterBauen();
+}
+let fahrG = null;
+function fahrGitterBauen() {
+  const Z = .5, bb = kernBB, x0 = bb[0] - 2, y0 = bb[1] - 2, x1 = bb[2] + 2, y1 = bb[3] + 2;
+  const nx = Math.ceil((x1 - x0) / Z) + 1, ny = Math.ceil((y1 - y0) / Z) + 1, basis = new Uint8Array(nx * ny);
+  const malen = (s, halb) => {
+    for (let k = 0; k < s.p.length - 2; k += 2) {
+      const ax = s.p[k], ay = s.p[k + 1], bx = s.p[k + 2], by = s.p[k + 3], L = Math.hypot(bx - ax, by - ay) || 1, n = Math.ceil(L / (Z * .5));
+      const r = Math.ceil((halb + .15) / Z);
+      for (let j = 0; j <= n; j++) {
+        const x = ax + (bx - ax) * j / n, y = ay + (by - ay) * j / n;
+        const ix = Math.floor((x - x0) / Z), iy = Math.floor((y - y0) / Z);
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          const jx = ix + dx, jy = iy + dy; if (jx < 0 || jy < 0 || jx >= nx || jy >= ny) continue;
+          const xx = x0 + (jx + .5) * Z, yy = y0 + (jy + .5) * Z;
+          if (Math.hypot(xx - x, yy - y) <= halb && imKern(xx, yy)) basis[jy * nx + jx] = 1;
+        }
+      }
+    }
+  };
+  for (const s of str) { if (s.d) malen(s, s.b / 2 + .6); else if (FAHR_KLASSEN.has(s.c)) malen(s, fahrbahnHalbe(s)); }
+  for (let i = 0; i < basis.length; i++) if (basis[i]) {
+    const xx = x0 + ((i % nx) + .5) * Z, yy = y0 + (Math.floor(i / nx) + .5) * Z;
+    if ((spiel.inGebRoh(xx, yy) && !inPassage(xx, yy)) || abstandGeb(xx, yy) < .55) basis[i] = 0;
+  }
+  fahrG = { x0, y0, z: Z, nx, ny, basis };
+  spiel.fahrGitterZellen = basis.reduce((a, v) => a + v, 0);
+}
+function fahrFlut() {
+  const g = fahrG, Z = g.z, nx = g.nx, ny = g.ny, mask = g.basis.slice();
+  for (const o of parker) {
+    const c = Math.cos(o.k), s = Math.sin(o.k), hl = 1.95 + .6, hb = .85 + .6;
+    const xs = [], ys = [];
+    for (const [a, b] of [[-hl, -hb], [hl, -hb], [hl, hb], [-hl, hb]]) { xs.push(o.x + c * a - s * b); ys.push(o.y + s * a + c * b); }
+    const ix0 = Math.floor((Math.min(...xs) - g.x0) / Z), ix1 = Math.floor((Math.max(...xs) - g.x0) / Z);
+    const iy0 = Math.floor((Math.min(...ys) - g.y0) / Z), iy1 = Math.floor((Math.max(...ys) - g.y0) / Z);
+    for (let iy = iy0; iy <= iy1; iy++) for (let ix = ix0; ix <= ix1; ix++) {
+      if (ix < 0 || iy < 0 || ix >= nx || iy >= ny) continue;
+      const xx = g.x0 + (ix + .5) * Z, yy = g.y0 + (iy + .5) * Z, dx = xx - o.x, dy = yy - o.y, u = dx * c + dy * s, v = -dx * s + dy * c;
+      if (Math.abs(u) <= hl && Math.abs(v) <= hb) mask[iy * nx + ix] = 0;
+    }
+  }
+  const gesehen = new Uint8Array(mask.length), st = [];
+  const zi = (x, y) => { const ix = Math.floor((x - g.x0) / Z), iy = Math.floor((y - g.y0) / Z); if (ix < 0 || iy < 0 || ix >= nx || iy >= ny) return -1; return iy * nx + ix; };
+  let z0 = zi(D.start[0], D.start[1]);
+  if (z0 < 0 || !mask[z0]) {
+    let best = -1, bd = 1e9; const r = Math.ceil(4 / Z), ix = Math.floor((D.start[0] - g.x0) / Z), iy = Math.floor((D.start[1] - g.y0) / Z);
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const z = (iy + dy) * nx + (ix + dx); if (z < 0 || z >= mask.length || !mask[z]) continue; const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = z; } }
+    z0 = best;
+  }
+  if (z0 >= 0) { gesehen[z0] = 1; st.push(z0); }
+  while (st.length) {
+    const u = st.pop(), iy = Math.floor(u / nx), ix = u - iy * nx;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const jx = ix + dx, jy = iy + dy; if (jx < 0 || jy < 0 || jx >= nx || jy >= ny) continue;
+      const v = jy * nx + jx; if (!mask[v] || gesehen[v]) continue; gesehen[v] = 1; st.push(v);
+    }
+  }
+  return gesehen;
+}
+function fahrErreicht(gesehen, x, y) {
+  const g = fahrG, Z = g.z, r = Math.ceil(2 / Z), ix = Math.floor((x - g.x0) / Z), iy = Math.floor((y - g.y0) / Z);
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const z = (iy + dy) * g.nx + (ix + dx); if (z < 0 || z >= gesehen.length) continue;
+    if (gesehen[z] && (dx * dx + dy * dy) * Z * Z <= 4.01) return true;
+  }
+  return false;
+}
+function muenzenVerteilen() {
+  // Eigener Strom: darf zufall() nicht verbrauchen, sonst ändern sich die KI-Fahrzeuge in autosStart().
+  let s = ((spiel.seed >>> 0) ^ 0x9E3779B9) >>> 0 || 1;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const gesperrt = new Set(); for (const o of parker) if (o.gasse && o.kante != null) gesperrt.add(o.kante);
+  const kantenOk = kantenVomStart(gesperrt);
+  const gesehen = fahrFlut();
+  const frei = [];
+  for (const q of muenzeKand) { if (q.e >= 0 && !kantenOk[q.e]) continue; if (!muenzePlatzFrei(q.x, q.y)) continue; if (!fahrErreicht(gesehen, q.x, q.y)) continue; if (Math.hypot(q.x - D.start[0], q.y - D.start[1]) < MUENZE.abStart) continue; frei.push(q); }
+  const distStart = (q) => Math.hypot(q.x - D.start[0], q.y - D.start[1]);
+  const wahl = [];
+  // Eine Münze in 8–35 m auf der Startstraße, damit die erste Fahrt eine Münze zeigt [A]; der Rest kommt aus dem gemischten Topf.
+  const nah = frei.filter((q) => { const d = distStart(q); return d >= 8 && d <= 35; }).sort((a, b) => distStart(a) - distStart(b));
+  if (nah.length) wahl.push(nah[0]);
+  const idx = frei.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp; }
+  for (const i of idx) { const q = frei[i]; if (wahl.some((w) => Math.hypot(w.x - q.x, w.y - q.y) < MUENZE.abstand)) continue; wahl.push(q); if (wahl.length >= MUENZE.anzahl) break; }
+  muenzen = wahl.map((q, i) => ({ x: q.x, y: q.y, e: q.e, wert: MUENZE.wert, da: true, tot: 0, ph: rnd() * 6, id: i }));
+  spiel.muenzen = muenzen; spiel.muenzeFreiN = frei.length;
+}
+function geldSetzen(n) { spiel.geld = n; const eu = $('euro'), el = $('geld'); if (eu) eu.textContent = String(n); if (el) el.setAttribute('data-wert', String(n)); }
+function muenzenNeustart() { spiel.zeit = 0; spiel.gesammelt = 0; geldSetzen(0); }
+function muenzeKlang() {
+  if (!AC || !ton.an) return;
+  try {
+    const t0 = AC.currentTime, freqs = [1318.5, 1760]; // E6, A6: kurz, hoch, klar gegen Motor A und B [A]
+    for (let i = 0; i < freqs.length; i++) {
+      const o = AC.createOscillator(), g = AC.createGain(), t = t0 + i * .07;
+      o.type = 'triangle'; o.frequency.value = freqs[i];
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + .14);
+      o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + .15);
+    }
+  } catch (e) { /* Klang darf das Spiel nicht anhalten */ }
+}
+function muenzenTick(dt) {
+  spiel.zeit = (spiel.zeit || 0) + dt;
+  for (const m of muenzen) {
+    if (m.da) {
+      if (Math.hypot(R.x - m.x, R.y - m.y) < MUENZE.sammeln) {
+        m.da = false; m.tot = MUENZE.respawn; geldSetzen(spiel.geld + m.wert); spiel.gesammelt = (spiel.gesammelt || 0) + 1; muenzeKlang();
+      }
+    } else {
+      m.tot -= dt;
+      if (m.tot <= 0) { if (Math.hypot(R.x - m.x, R.y - m.y) < MUENZE.sammeln + 1.5) m.tot = .25; else m.da = true; }
+    }
+  }
+}
+function zeichneMuenze(m) {
+  const t = spiel.zeit || 0, wob = Math.sin(t * 4 + m.ph) * .02;
+  ctx.save(); ctx.translate(m.x, m.y);
+  ctx.fillStyle = 'rgba(20,14,8,.4)'; ctx.beginPath(); ctx.ellipse(.08, .1, .30, .20, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e6c34a'; ctx.beginPath(); ctx.arc(0, 0, MUENZE.radius + wob, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#8a6a1a'; ctx.lineWidth = .05; ctx.stroke();
+  ctx.fillStyle = '#f6e27a'; ctx.beginPath(); ctx.arc(-.08, -.08, .11, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, .17, 0, 7); ctx.strokeStyle = '#c9a227'; ctx.lineWidth = .055; ctx.stroke();
+  ctx.restore();
+}
+spiel.aufFahrbahn = (x, y, r) => !!aufFahrbahn(x, y, r); spiel.muenzePlatzFrei = (x, y) => muenzePlatzFrei(x, y);
+spiel.fahrbahnHalbe = (s) => fahrbahnHalbe(s); spiel.abstandGeb = (x, y) => abstandGeb(x, y);
+
 const eingabe = { tasten: new Set(), stickX: 0, stickY: 0, stickAn: false };
 const wrap = (w) => { while (w > Math.PI) w -= 2 * Math.PI; while (w < -Math.PI) w += 2 * Math.PI; return w; };
 // V3: Einspurmodell (Fahrradmodell) wie bei einem echten Roller. Der Kurs dreht sich nur, wenn der Roller rollt:
@@ -626,6 +837,7 @@ function physik(dt) {
   R.vx = nx * vf - ny * vl; R.vy = ny * vf + nx * vl;
   R.vorX = R.x; R.vorY = R.y; R.x += R.vx * dt; R.y += R.vy * dt;
   kollision(dt); R.v = R.vx * Math.cos(R.kurs) + R.vy * Math.sin(R.kurs);
+  muenzenTick(dt);
 }
 function inPassage(x, y) { for (const t of passagen) for (let k = 0; k < t.p.length - 2; k += 2) if (abstandSeg(x, y, t.p[k], t.p[k + 1], t.p[k + 2], t.p[k + 3])[0] < t.b / 2 + .8) return true; return false; }
 // V2 (R1): Wand-Gleiten. Nur der Anteil in die Wand wird entfernt (kaum Abprall), der Anteil entlang der Wand bleibt fast ganz erhalten;
@@ -798,6 +1010,7 @@ function zeichne(dt) {
   for (const o of (D.orte || [])) { const X = (o.c[0] - ox) * kam.z, Y = (o.c[1] - oy) * kam.z; if (X < -60 || X > vw + 60 || Y < -60 || Y > vh + 20) continue; zeichneOrt(o, X, Y); }
   // Fahrzeuge über den Namensschildern, damit der Roller nie verdeckt wird
   ctx.setTransform(z, 0, 0, z, -ox * z, -oy * z);
+  for (const m of muenzen) if (m.da && m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMuenze(m);
   for (const i of ausGitter(gitterPark, ox - 3, oy - 3, ox + cv.width / z + 3, oy + cv.height / z + 3)) zeichneParker(parker[i]);
   for (const m of menschen) if (m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMensch(m);
   for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) zeichneAuto(a);
@@ -924,7 +1137,7 @@ function schleife(t) {
   spiel.frames++; fpsZaehl++; fpsZeit += dt;
   { const roh = t - (fpsLetzt || t); fpsLetzt = t; if (roh > 0 && roh < 2000) { fpsFenster.push(roh); if (fpsFenster.length > 600) fpsFenster.shift(); } }
   if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) { const st = spiel.frameStats(); $('fps').innerHTML = spiel.fps + ' fps<br>p50 ' + st.p50 + ' ms<br>p95 ' + st.p95 + ' ms<br>&gt;50 ms: ' + st.ueber50 + ' von ' + st.n; } }
-  hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); if (spiel.zeigPos) { const [la, lo] = w2ll(R.x, R.y); $('pos').textContent = 'x ' + R.x.toFixed(1) + '  y ' + R.y.toFixed(1) + '  ·  ' + la.toFixed(6) + ', ' + lo.toFixed(6) + '  ·  ' + Math.round(((R.kurs * 180 / Math.PI) % 360 + 360) % 360) + '°'; } const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
+  hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); if ($('euro') && $('euro').textContent !== String(spiel.geld)) geldSetzen(spiel.geld); if (spiel.zeigPos) { const [la, lo] = w2ll(R.x, R.y); $('pos').textContent = 'x ' + R.x.toFixed(1) + '  y ' + R.y.toFixed(1) + '  ·  ' + la.toFixed(6) + ', ' + lo.toFixed(6) + '  ·  ' + Math.round(((R.kurs * 180 / Math.PI) % 360 + 360) % 360) + '°'; } const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini(); }
   if (!spiel.bereit) { spiel.bereit = true; spiel.ladeMs = Math.round(performance.now()); $('laden').classList.add('weg'); }
   requestAnimationFrame(schleife);
 }

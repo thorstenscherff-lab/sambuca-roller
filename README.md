@@ -1,6 +1,12 @@
-# Sambuca Roller – Testversion 6
+# Sambuca Roller – Testversion 6.2
 
-Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz von **Sambuca di Sicilia** fahren. Testversion 6 ist weiterhin eine reine Fahr-Testversion ohne Aufgaben, ohne Punkte, ohne Konto und ohne Server-Backend.
+Ein kleines Browserspiel: Mit einem Roller von oben durch das echte Straßennetz von **Sambuca di Sicilia** fahren. Testversion 6.2 beginnt mit Münzensammeln und einer Geldanzeige. Es gibt noch keine Rangliste, keine Aufträge, keine Polizei und kein Server-Backend.
+
+## Was ist neu in Testversion 6.2 (Schritt 1)
+- **Münzen:** 60 Münzen liegen nur auf befahrbaren Fahrbahnen im Stadtkern (nicht auf Fußwegen, Plätzen, Dächern oder in Durchgängen). Die Lage folgt `?seed=` über einen eigenen Zufallsstrom; Parken und Verkehr bleiben unverändert. Jede Münze ist vom Start aus über das Straßennetz erreichbar. Beim Überfahren wird sie eingesammelt (1 €, kurzer synthetischer Klang) und erscheint nach 25 s wieder, nie direkt unter dem Roller.
+- **Geldanzeige:** Links unter dem Tacho, im DOM als `#euro` und `#geld[data-wert]` lesbar. Sie überdeckt weder Minikarte noch Tempoanzeige.
+
+Die Online-Adresse bleibt unverändert, solange diese Version nicht veröffentlicht ist.
 
 ## Was ist neu in Testversion 6
 - **Sichtbarkeit:** Menschen sind größer gezeichnet und haben eine dunkle Kontur. Dachszenen sind etwas größer und sitzen auf einer Kontrastplatte. Die Dächer selbst sind unverändert.
