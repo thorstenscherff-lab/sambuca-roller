@@ -1,32 +1,51 @@
 <!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#1f1c1e">
-<title>Sambuca Roller – Testversion 6.2</title>
+<html lang="de"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#102e39"><title>Sambuca Roller · Sicilia</title>
 <link rel="stylesheet" href="css/spiel.css">
 </head>
-<body>
+<body class="home">
 <canvas id="welt"></canvas>
 <div id="hud">
-  <div id="kopf"><span id="titel">Sambuca Roller · Testversion 6.2</span><button id="neustart" title="Zurück zum Start, Strada Comunale Delfino (R)">↺</button></div>
-  <div id="strasse"></div>
-  <div id="tacho"><span id="kmh">0</span><small>km/h</small></div>
-  <div id="geld" data-wert="0"><span id="euro">0</span><small>€</small></div>
-  <canvas id="mini"></canvas>
-  <div id="fps"></div>
-  <div id="pos"></div>
+ <div id="kasse"><div id="geld"><i>€</i><b id="euro">0</b></div><b id="punkte">0 P.</b></div><div id="pursuitMeter"><div id="herz"></div><div id="alarm"></div></div>
+ <div id="tacho"><span id="kmh">0</span> km/h<small id="quota"></small></div><div id="strasse"></div>
+ <button id="job"><span id="jobtext"></span><span id="dist"></span></button>
+ <button id="stadt" aria-label="Stadtplan öffnen"><canvas id="mini"></canvas><i data-icon="map"></i></button>
+ <button id="pause" class="round" data-icon="pause" aria-label="Pause"></button>
+ <div id="active"></div><button type="button" hidden id="stop"></button><div id="chase" hidden>Verfolgungs-Fokus</div><div id="raceBar" hidden></div><div id="toast" role="status"></div><div id="fps"></div><div id="pos"></div>
 </div>
-<div id="touch">
-  <div id="stickzone"><div id="stickbasis"><div id="stickknopf"></div></div><div id="stickhinweis">Daumen aufsetzen und in Fahrtrichtung ziehen</div></div>
-</div>
-<button id="aufheulen" type="button" title="Motor aufheulen lassen (H halten)" aria-label="Motor aufheulen"><span class="ah-sym">≋</span><span class="ah-txt">Aufheulen</span></button>
-<div id="lizenz">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL)</div>
-<div id="laden"><div>Sambuca wird geladen …</div></div>
-<script src="daten/sambuca.js"></script>
-<script>/* Spielfeldrand: Standard S (durchgehender Korridor, [T t978u]). ?rand=k lädt Variante K (Kern bleibt, Schranke am Rand). */document.write('<script src="daten/sambuca_v61'+(/[?&]rand=k(&|$)/i.test(location.search)?'':'s')+'.js"><\/script>');</script>
-<script src="js/roller_sound.js"></script>
-<script src="js/spiel.js"></script>
-</body>
-</html>
+<div id="touch"><div id="stickzone"><div id="stickbasis"><div id="stickknopf"></div></div><div id="stickhinweis">Zum Lenken ziehen</div></div></div>
+<button id="aufheulen" type="button" aria-label="Motor aufheulen" title="Motor aufheulen (H)" data-icon="rev"></button>
+<section id="title">
+ <canvas id="art" role="img" aria-label="Nino, Giulia und Totò auf ihren Rollern am Terrazzo Belvedere"></canvas>
+ <div id="brand"><div class="flag"><i></i>SICILIA<i></i></div>
+ <svg role="img" aria-label="Sambuca Roller" viewBox="-16 -9 580 234" style="overflow:visible">
+ <defs>
+ <path id="block" fill-rule="evenodd" d="M66 31H39V21H28V40L59 53Q66 56 66 66V92Q66 109 49 109H16Q0 109 0 92V76H27V88H39V68L9 55Q0 51 0 43V17Q0 0 17 0H49Q66 0 66 16Z
+ M70 109L87 0H131L147 109H118L116 91H100L98 109ZM102 70H114L108 20Z
+ M153 109V0H190L200 55L210 0H247V109H220V50L209 109H190L179 50V109Z
+ M257 0H308Q326 0 326 18V38Q326 50 315 53Q327 55 327 68V91Q327 109 309 109H257ZM285 20V43H294Q299 43 299 37V25Q299 20 294 20ZM285 63V89H294Q299 89 299 83V69Q299 63 294 63Z
+ M335 0H364V82Q364 88 370 88Q377 88 377 82V0H405V89Q405 109 385 109H355Q335 109 335 89Z
+ M482 43H454V27Q454 21 448 21Q441 21 441 27V82Q441 88 448 88Q454 88 454 82V65H482V90Q482 109 463 109H432Q413 109 413 90V19Q413 0 432 0H463Q482 0 482 19Z
+ M486 109L503 0H547L563 109H534L532 91H516L514 109ZM518 70H530L524 20Z"/>
+ <path id="script" d="M137 142C113 122 163 94 197 99C239 105 209 146 168 148Q192 150 196 175T227 180M178 113Q150 151 139 190M244 149C218 149 198 201 231 188C256 178 262 139 246 149C235 157 248 180 277 151
+ M268 165C301 138 318 99 301 104C285 109 238 218 283 184L314 154
+ M309 162C347 123 347 94 335 105C310 127 280 218 331 179L346 165
+ M336 175C373 166 373 141 356 150C332 162 319 213 379 177L406 149Q388 157 388 177L382 189Q393 162 416 151L414 165L435 152"/>
+ </defs>
+ <g transform="translate(9 1) skewX(-8)" stroke-linejoin="round"><use href="#block" stroke="#092535" stroke-width="14" y="9" fill="#092535"/><use href="#block" stroke="#122d3a" stroke-width="11" fill="#112c38"/><use href="#block" fill="#ffefc8"/></g>
+ <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(-18 -8) scale(1.09 1.03)">
+ <use href="#script" stroke="#102c36" stroke-width="26" y="6"/><use href="#script" stroke="#fff1ce" stroke-width="22"/><use href="#script" stroke="#ed3a40" stroke-width="13"/>
+ <path d="M105 222Q193 191 419 201Q206 200 112 231Z" fill="#eb3c25" stroke="#102c36" stroke-width="10" paint-order="stroke"/>
+ </g></svg></div>
+ <nav><select id="language" aria-label="Sprache"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option><option value="it" lang="it">Italiano</option></select><button id="audio" data-icon="audio" class="round" aria-label="Ton umschalten"></button><button id="ranks" data-icon="cup" class="round" aria-label="Bestenliste"></button><button id="help" class="round" aria-label="Spielanleitung">?</button></nav>
+ <div id="actions"><button id="play" class="primary" disabled><i data-icon="play"></i><span id="laden">Lädt …</span></button>
+ <button id="free" class="light" disabled><i data-icon="compass"></i><span id="freeLabel">Freie Fahrt</span></button></div>
+</section>
+<div id="shade" hidden><section id="card" role="dialog" aria-modal="true" aria-labelledby="heading"></section></div>
+<div id="lizenz">© <a id="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL)</div>
+<script src="config.js"></script><script src="js/lang.js"></script><script src="js/scores.js"></script>
+<script src="daten/ritratti.js"></script><script src="js/motorino.js"></script><script src="js/gang.js"></script><script src="js/poster.js"></script>
+<script src="daten/sambuca.js"></script><script src="daten/sambuca_v61s.js"></script><script src="daten/belag.js"></script><script src="daten/gitter.js"></script>
+<script src="daten/relief.js"></script><script src="daten/vita.js"></script><script src="js/roller_sound.js"></script><script src="js/spiel.js"></script>
+</body></html>
