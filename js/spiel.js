@@ -1,4 +1,4 @@
-/* Sambuca Roller, Version 7.5. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Version 7.9. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
@@ -7,7 +7,7 @@ const tr=window.SR.t;
 const optionsQuery=Scores.enabled?'':location.search;
 [tr('Himmelblau','Sky blue','Azzurro'),tr('Rot','Red','Rosso'),tr('Mint','Mint','Menta'),tr('Anthrazit','Charcoal','Antracite')].forEach((label,i)=>S1.colors[i][0]=label);
 const T0 = performance.now();
-const VERSION = 'v7.5';
+const VERSION = 'v7.9';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -65,6 +65,7 @@ function vorbereiten() {
     const d = (b.d || []).map((q, j) => { const qb = bboxVon(q.p); return { ...q, j, bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
     return { ...b, bb, k: b.p, rahmen: dachRahmen(b, bb), d }; }); // V6.1 Korr. 13:49: Kollision = gezeichneter OSM-Umriss p (vorher vereinfachtes k bei 281 Häusern: 402,8 m² Dach lagen außerhalb der Kollision)
   str = D.strassen.map((s, i) => { const bb = bboxVon(s.p); insGitter(gitterStr, bb, i, s.b); return { ...s, surface: window.BELAG[i], bb, name: s.n >= 0 ? D.namen[s.n] : '' }; });
+  prepareRelief();
   const joins=new Map();
   for(let t of str)for(let i=0;i<t.p.length;i+=2){
     let k=t.p[i]+','+t.p[i+1];joins.set(k,(joins.get(k)||0)+1)
@@ -202,16 +203,17 @@ function zeichneKachel(tx, ty) {
     g.setLineDash(steps?[.25*s,.35*s]:[2.5*s,3*s]);g.stroke();g.setLineDash([])
   }
   g.lineCap='round';
+  terrainLight(g,ox,oy,s);
   // 5 Bäume und Büsche (V5: OSM-Bäume an echter Lage + generierte Vegetation, Arten sizilientypisch [A])
   for (const i of [...ausGitter(gitterBaum, ...q(10))].sort((a, b) => a - b)){
     const [x,y,r]=baeume[i],pad=r*1.4+6;
     if(x>=ox-pad&&y>=oy-pad&&x<=ox+km+pad&&y<=oy+km+pad)zeichneBaum(g,baeume[i],s,ox,oy)
   }
   // 6 Schatten der Häuser (Licht oben links)
-  g.fillStyle = FARBE.schatten; g.beginPath(); for (const b of bs) { const h = b.m === 3 ? 3.8 : 1.75+hash(b.i+51)*1.23; pfad(g, b.p.map((v, k) => v + (k % 2 ? h * 1.1 : h * .8)), s, ox, oy); g.closePath(); } g.fill();
-  walls(g,bs,s,ox,oy);
+  drawRelief(g,ox,oy,s,false);
   // 7 Dächer: Wahrzeichen wie V2, alle anderen als Hausparzellen im Stil von Design v4.5 (V3)
   for (const b of bs) { if(!im(b.bb,2))continue; if (b.m === 3 || !b.d.length) zeichneDach(g, b, s, ox, oy); else zeichneParzellen(g, b, s, ox, oy); }
+  drawRelief(g,ox,oy,s,true);
   // 7b V5: Dachszenen (Easter Eggs) auf grauen Flachdächern, statisch, fester Seed [A]
   for (const d of V5.dachszenen) if (d.c[0] > ox - 8 && d.c[0] < ox + km + 8 && d.c[1] > oy - 8 && d.c[1] < oy + km + 8) zeichneDachszene(g, d, s, ox, oy);
   // 9 Wahrzeichen-Zusätze (Kuppel, Turm)
@@ -250,11 +252,8 @@ const LICHT = [-.7, -.7];  // Licht von oben links (Schatten nach unten rechts w
 function zeichneParzellen(g, b, s, ox, oy) {
   const lw = (m, min = 1) => Math.max(min, m * s);
   for (const q of b.d) {
-    const margin=1.6+Math.max(0,q.h)*.43;
+    const margin=1.6;
     if(q.bb[2]<ox-margin||q.bb[3]<oy-margin||q.bb[0]>ox+KACHEL_PX/s+margin||q.bb[1]>oy+KACHEL_PX/s+margin)continue;
-    // Stufenschatten: höhere Parzelle wirft kurzen Schatten auf die niedrigeren Nachbarn (nur innerhalb des Blocks)
-    if (q.h > 0) { g.save(); g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.clip();
-      const dx = q.h * .32, dy = q.h * .42; g.fillStyle = 'rgba(24,18,16,.42)'; g.beginPath(); pfad(g, q.p.map((v, k) => v + (k % 2 ? dy : dx)), s, ox, oy); g.closePath(); g.fill(); g.restore(); }
     const szDach = q.t === 2 && SZENEN_DACH.has(b.i * 100 + q.j);  // V6.1 (G): Dach mit Szene weiß
     const pal = szDach ? DACH.weiss : q.t === 2 ? DACH.flach : q.t === 1 ? [DACH.terraRinne] : [DACH.tonRinne];
     g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.fillStyle = pal[q.c % pal.length]; g.fill();
@@ -296,7 +295,17 @@ function zeichneParzellen(g, b, s, ox, oy) {
       ageRoof(g,s,hid,X0,Y0,X1-X0,Y1-Y0,ym);weather(g,s,hid,X0,Y0,X1-X0,Y1-Y0,true);if (q.t === 0) { g.fillStyle = DACH.flechte; for (let j = 0; j < 3; j++) { const u = hash(hid * 3 + j), v = hash(hid * 5 + j * 3); if (u < .55) { g.beginPath(); g.arc(X0 + u / .55 * (X1 - X0), Y0 + v * (Y1 - Y0), (.2 + v * .3) * s, 0, 7); g.fill(); } } }
       g.restore();
     }
-    g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.15);g.stroke();roofEdge(g,q,s,ox,oy,hid);
+    g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.15);g.stroke();
+    // In der Umgebung höherer Dächer erreicht weniger Himmelslicht den Innenhof.
+    if(q.skylight===undefined){
+     let sum=0,w=0;
+     for(const run of roofRuns(q)){
+      sum+=run.len*(run.near?Math.min(5,run.h0):1);w+=run.len
+     }
+     q.skylight=clamp((q.eave-q.baseZ-7)*.033+.022*(sum/Math.max(1,w)-1),-.12,.15)
+    }
+    g.fillStyle=q.skylight>0?'#ffd596':'#211835';g.globalAlpha=Math.abs(q.skylight);g.fill();g.globalAlpha=1;
+    roofEdge(g,q,s,ox,oy,hid);
   }
   g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.3, 1.5); g.stroke();
 }
@@ -451,10 +460,12 @@ function coverPassages(ox,oy,z,km){
    ctx.fillStyle='#ffe9ae';ctx.fill(new Path2D('M.63 0L-.46-.46L-.21 0L-.46.46Z'));ctx.restore()
  }
 }
-function arches(g,s,ox,oy){
+function arches(g,s,ox,oy,projectY=null,span=512){
  for(const t of passagen)for(const [x,y,a,w] of t.portals){
-  if(x<ox-6||x>ox+512/s+6||y<oy-6||y>oy+512/s+6)continue;
-  g.save();g.translate((x-ox)*s,(y-oy)*s);g.rotate(a-Math.PI/2);g.scale(w*s,w*s);
+  const py=projectY?projectY(x,y):y;
+  if(projectY&&t.roof?.i===238427483&&y>901)continue;
+  if(x<ox-6||x>ox+span/s+6||py<oy-6||py>oy+span/s+6)continue;
+  g.save();g.translate((x-ox)*s,(py-oy)*s);g.rotate(a-Math.PI/2);g.scale(w*s,w*s);
   const c=(x,y,w,h,v)=>{g.fillStyle=v;g.fillRect(x,y,w,h)};
   c(-.47,-.035,.94,.46,'#1b132083');
   c(-.44,-.06,.88,.29,'#15141c');c(-.36,.19,.72,.07,'#3a3031');
@@ -474,13 +485,14 @@ function arches(g,s,ox,oy){
   g.restore()
  }
 }
-function panorama(g,s,ox,oy){
- if(ox>1795||oy>715||ox+512/s<1742||oy+512/s<675)return;
+function panorama(g,s,ox,oy,projectY=null){
+ if(!projectY&&(ox>1795||oy>715||ox+512/s<1742||oy+512/s<675))return;
  const t=fl.find(f=>f.name==='Terrazzo Belvedere');
  g.save();g.scale(s,s);g.translate(-ox,-oy);
  const path=(p,c,w)=>{g.beginPath();pfad(g,p,1,0,0);g.lineWidth=w;g.strokeStyle=c;g.stroke()};
  // Sitzsteine, alte Abdeckplatten und Schatten entlang der Kante.
- for(const p of [t.p.slice(0,26),t.p.slice(34).concat(t.p.slice(0,2))]){
+ for(const src of [t.p.slice(0,26),t.p.slice(34).concat(t.p.slice(0,2))]){
+  const p=projectY?src.map((v,k)=>k%2?projectY(src[k-1],v):v):src;
   path(p.map((v,k)=>v+(k%2?.54:.35)),'#271a2580',1.25);
   path(p,'#41352a',.91);path(p,'#b18963',.77);
   for(let i=0;i<p.length-2;i+=2){
@@ -496,11 +508,11 @@ function panorama(g,s,ox,oy){
   path(p,'#49362e',.53);path(p,'#f5d6a5',.34);path(p,'#fff3c8',.088)
  }
  for(const [x,y,a] of [[1757.6,682.7,.08],[1769.9,683.36,.08],[1764.5,708.7,-.41],[1775,703.7,-.52]]){
-  g.save();g.translate(x,y);g.rotate(a);g.fillStyle='#15162590';g.fillRect(-1.06,.07,2.77,.67);g.fillStyle='#503e38';g.fillRect(-1.35,-.3,2.7,.62);
+  g.save();g.translate(x,projectY?projectY(x,y):y);g.rotate(a);g.fillStyle='#15162590';g.fillRect(-1.06,.07,2.77,.67);g.fillStyle='#503e38';g.fillRect(-1.35,-.3,2.7,.62);
   for(let i=0;i<3;i++){g.fillStyle='#e2c296';g.fillRect(-1.32,-.33+i*.17,2.64,.13)}
   g.restore()
  }
- g.translate(1780.4,685.1);g.rotate(1.13);
+ g.translate(1780.4,projectY?projectY(1780.4,685.1):685.1);g.rotate(1.13);
  for(let j=0;j<4;j++){
   const x=-3.6+j*2.4;g.fillStyle='#2919296b';g.fillRect(x-.26,-.04,.65,3);g.fillStyle='#8c654a';g.fillRect(x-.31,-.9,.62,1.65);g.fillStyle='#e2bc82';g.fillRect(x-.32,-.82,.38,1.61)
  }
@@ -567,6 +579,7 @@ function zeichneMini() {
   g.save(); g.translate(px / 2, px / 2); g.scale(z, z); g.translate(-R.x * MINI_S, -R.y * MINI_S); g.drawImage(miniBild, 0, 0); g.restore();
   for (const o of (D.orte || [])) { const X = px / 2 + (o.c[0] - R.x) * MINI_S * z, Y = px / 2 + (o.c[1] - R.y) * MINI_S * z; if (X > 0 && Y > 0 && X < px && Y < px) { g.fillStyle = (o.typ || o.t) === 'polizei' ? '#4a6d8c' : '#e8792f'; g.strokeStyle = '#1a1618'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(X, Y, 4 * dpr, 0, 7); g.fill(); g.stroke(); } }
   drawMini(g,px);g.save(); g.translate(px / 2, px / 2); g.rotate(R.kurs); g.fillStyle = '#7fe0c0'; g.strokeStyle = '#1f1c1e'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.moveTo(7 * dpr, 0); g.lineTo(-5 * dpr, -5 * dpr); g.lineTo(-3 * dpr, 0); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke(); g.restore();
+
 }
 
 
@@ -1299,8 +1312,92 @@ function chaseFX(ox,oy){
  }
  ctx.restore()
 }
+function cityEdge(g,x,y,w,s,planY){
+ if(kern.length){
+  const poly=new Path2D();let near=false;
+  for(let i=0;i<kern.length;i+=2){
+   const u=(kern[i]-x)*s,v=(planY(kern[i],kern[i+1])-y)*s;
+   if(i===0)poly.moveTo(u,v);else poly.lineTo(u,v);
+   if(u>-30*s&&u<(w+30)*s&&v>-30*s&&v<(w+30)*s)near=true
+  }
+  poly.closePath();
+  const shade=new Path2D(poly);shade.rect(0,0,w*s,w*s);g.fillStyle='rgba(40,28,16,.30)';g.fill(shade,'evenodd');
+  if(near){
+   g.save();
+   if(x<1795&&x+w>1742){
+    g.beginPath();g.rect(0,0,w*s,w*s);
+    g.moveTo((1743-x)*s,(planY(1743,677.5)-y)*s);
+    for(const [a,b] of [[1788,677.5],[1788,712.5],[1743,712.5]])g.lineTo((a-x)*s,(planY(a,b)-y)*s);
+    g.closePath();g.clip('evenodd')
+   }
+   g.strokeStyle='#1f1c1e88';g.lineWidth=.9*s;g.stroke(poly);
+   g.setLineDash([1.6*s,1.2*s]);g.strokeStyle='#f2e6c4';g.lineWidth=.45*s;g.stroke(poly);g.restore()
+  }
+ }
+ if(x<1795&&x+w>1742&&y<planY(1767,716)&&y+w>planY(1767,672))panorama(g,s,x,y,planY);
+ for(const q of V5.rand_sperren||[]){
+  if(q[0]<x-8||q[0]>x+w+8)continue;
+  const py=planY(q[0],q[1]);if(py>y-8&&py<y+w+8)zeichneSperre(g,q,s,x,y+q[1]-py)
+ }
+ g.save();g.globalAlpha=.075;g.fillStyle=pattern(g,'grain',s);g.fillRect(0,0,s*w,s*w);g.restore()
+}
+function drawOverhead(dt){
+ if(!hillside)hillside=window.SR3D({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pattern,roofTexture,flatRoof,
+  trees:baeume,drawTree:zeichneBaum,coveredAt,passagen,belfry,inside:punktInPoly,gateData:V5,roofScene:zeichneDachszene,roofAt,cityEdge,roads:str,driveable:FAHR_KLASSEN,roadWidth:fahrbahnHalbe,occupiedAt:aufDach});
+ const {ox,oy,z,under}=hillside.render(dt,vw,vh,dpr),{project,planY,terraceY}=hillside;
+ if(!spiel.bereit)return;
+ const x1=ox+vw/kam.z,y1=oy+vh/kam.z,ry=planY(R.x,R.y),playerOrigin=oy+R.y-ry;
+ const visible=(x,y,r=3)=>x>ox-r&&x<x1+r&&y>oy-r&&y<y1+r;
+ function at(q,draw){
+  if(q.x<ox-4||q.x>x1+4)return;
+  const py=planY(q.x,q.y);
+  if(py<oy-4||py>y1+4||dist(q,R)>3.6&&coveredAt(q))return;
+  ctx.save();ctx.translate(0,py-q.y);draw(q);ctx.restore()
+ }
+ for(const q of VITA.spots){
+  const y=planY(q[0],q[1]);if(visible(q[0],y))aperitivo(q[0],y,q[2],q[3]/1.48,q[4],false)
+ }
+ for(const q of VITA.roofs){
+  const y=terraceY(q[0],q[1],q[4],q[5]);if(visible(q[0],y,5))aperitivo(q[0],y,q[2],q[3],q[4]%12,true)
+ }
+ for(const q of places){
+  const p=q.front;if(!p)continue;
+  const py=planY(p.x,p.y,2.4);
+  if(visible(p.x,py)){ctx.save();ctx.translate(0,py-p.y);awning(q);ctx.restore()}
+ }
+ lightPass(ox,oy,z,planY);
+ ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.font='700 12px system-ui';ctx.textAlign='center';
+ for(const w of wz){
+  const {x,y}=project(...w.c,12);
+  if(x< -30||x>vw+30||y<30||y>vh-54||Math.hypot(x-(R.x-ox)*kam.z,y-(ry-oy)*kam.z)<52)continue;
+  const b=ctx.measureText(w.n).width+14;
+  ctx.fillStyle='#191928cd';ctx.beginPath();ctx.roundRect(x-b/2,y-10,b,20,7);ctx.fill();ctx.fillStyle='#ffedcd';ctx.fillText(w.n,x,y+4)
+ }
+ for(const o of D.orte||[]){
+  const {x,y}=project(...o.c);
+  if(x> -60&&x<vw+60&&y> -60&&y<vh+60)zeichneOrt(o,x,y)
+ }
+ ctx.restore();
+ drawRoadGuide(planY);
+ ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);arches(ctx,kam.z,ox,oy,planY,Math.max(vw,vh));ctx.restore();
+ for(const m of muenzen)if(m.da)at(m,zeichneMuenze);
+ for(const p of parker)at(p,zeichneParker);
+ for(const m of menschen)at(m,zeichneMensch);
+ for(const a of autos)at(a,zeichneAuto);
+ drawArcade(planY);drawCrew(planY);
+ ctx.save();ctx.translate(0,ry-R.y);
+ if(under)ctx.globalAlpha=.86;
+ zeichneRoller();ctx.restore();
+ lastSigns=[];chaseFX(ox,playerOrigin);shopSigns(ox,playerOrigin,project);crewLabel(ox,playerOrigin,project);drawPointer(ox,playerOrigin)
+}
 function zeichne(dt) {
   frameCamera(dt);
+  if(perspective&&(!spiel.bereit||game.screen==='run'||(game.screen==='panel'&&hillside))){
+   ctx.save();
+   try{drawOverhead(dt);return
+   }catch(error){spiel.fehler.push(String(error));console.error(error);perspective=false;hillside=null;failed3D=true}
+   finally{ctx.restore()}
+  }
   const sx=0,sy=0;
   const z = kam.z * dpr;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#1f1c1e'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -1323,7 +1420,7 @@ function zeichne(dt) {
   for (const o of (D.orte || [])) { const X = (o.c[0] - ox) * kam.z, Y = (o.c[1] - oy) * kam.z; if (X < -60 || X > vw + 60 || Y < -60 || Y > vh + 20) continue; zeichneOrt(o, X, Y); }
   // Fahrzeuge über den Namensschildern, damit der Roller nie verdeckt wird
   ctx.setTransform(z, 0, 0, z, -ox * z, -oy * z);
-  drawVita(ox,oy,ox+cv.width/z,oy+cv.height/z);lightPass(ox,oy,z);drawRoadGuide();for (const m of muenzen) if (m.da && m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMuenze(m);
+  drawVita(ox,oy,ox+cv.width/z,oy+cv.height/z);lightPass(ox,oy,z);drawRoadGuide();drawGrades(ox,oy);for (const m of muenzen) if (m.da && m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMuenze(m);
   for (const i of ausGitter(gitterPark, ox - 3, oy - 3, ox + cv.width / z + 3, oy + cv.height / z + 3)) zeichneParker(parker[i]);
   for (const m of menschen) if (m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMensch(m);
   for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) zeichneAuto(a);
@@ -1439,12 +1536,12 @@ function schleife(t) {
 }
 // Test-Schnittstelle (nur lesen bzw. Position setzen; keine Netzwerkfunktion)
 spiel.stick = (x, y) => { eingabe.stickX = x; eingabe.stickY = y; eingabe.stickAn = x !== 0 || y !== 0; }; // nur für den Selbsttest (Autopilot)
-spiel.setzePose = (x, y, kurs) => { Object.assign(R, { x, y, kurs: kurs ?? R.kurs, vx: 0, vy: 0 }); kam.x = x; kam.y = y; };
+spiel.setzePose = (x, y, kurs) => { hillside?.reset();Object.assign(R, { x, y, kurs: kurs ?? R.kurs, vx: 0, vy: 0 }); kam.x = x; kam.y = y; };
 const leser = document.createElement('canvas'); leser.width = leser.height = 1; const leserCtx = leser.getContext('2d', { willReadFrequently: true });
 spiel.kachelHash = (tx, ty) => { const c = kachelSofort(tx, ty), d = c.getContext('2d').getImageData(0, 0, KACHEL_PX, KACHEL_PX).data; let x = 2166136261; for (let i = 0; i < d.length; i++) { x ^= d[i]; x = Math.imul(x, 16777619) >>> 0; } return x; }; // Testhaken: Prüfsumme einer Kachel
 spiel.kachelPNG = (tx, ty) => kachelSofort(tx, ty).toDataURL('image/png');
 spiel.pixelWelt = (x, y) => { const km = kachelM(); const tx = Math.floor(x / km), ty = Math.floor(y / km); const c = kachelSofort(tx, ty); const px = Math.floor((x - tx * km) * kachelSkala), py = Math.floor((y - ty * km) * kachelSkala); leserCtx.clearRect(0, 0, 1, 1); leserCtx.drawImage(c, px, py, 1, 1, 0, 0, 1, 1); return Array.from(leserCtx.getImageData(0, 0, 1, 1).data.slice(0, 3)); };
-spiel.bildschirmPos = () => { const z = kam.z; return [(R.x - kam.x) * z + vw / 2, (R.y - kam.y) * z + vh / 2, vw, vh]; };
+spiel.bildschirmPos = () => { if(perspective&&hillside){const u=hillside.project(R.x,R.y);return [u.x,u.y,vw,vh]} const z = kam.z; return [(R.x - kam.x) * z + vw / 2, (R.y - kam.y) * z + vh / 2, vw, vh]; };
 spiel.daten = () => D;
 spiel.v5 = () => V5; spiel.neustart = (sd) => neustart(sd); spiel.imKern = (x, y) => imKern(x, y);
 spiel.autos = autos;
@@ -1502,7 +1599,7 @@ async function start() {
     neustart(qs.has('seed') ? +qs.get('seed') : undefined); miniVorbereiten();
     // V6.1 Korr. 13:49: lokaler Testparameter ?pos=x,y (Weltmeter) oder ?pos=lat,lon (WGS84), optional ,kurs (Grad, 0 = Osten, 90 = Süden).
     // Zahlen < 90/180 nahe am Kartenursprung gelten als lat,lon. Liegt der Punkt in einem Haus, schiebt die echte Kollision den Roller heraus.
-    spiel.zeigPos = qs.has('pos') || spiel.zeigFps;
+    spiel.zeigPos = spiel.zeigFps;
     if (qs.has('pos')) { const t = qs.get('pos').split(',').map(Number); if (t.length >= 2 && t.every(Number.isFinite)) {
       let [x, y] = t; const ll = Math.abs(t[0] - D.meta.lat0) < 1 && Math.abs(t[1] - D.meta.lon0) < 1; if (ll) [x, y] = ll2w(t[0], t[1]);
       const k = t.length >= 3 ? t[2] * Math.PI / 180 : R.kurs; Object.assign(R, { x, y, kurs: k, vx: 0, vy: 0 }); kollision(1 / 60); R.vx = R.vy = 0; spiel.posQuelle = ll ? 'latlon' : 'meter'; } else spiel.fehler.push('pos: erwartet x,y oder lat,lon'); }
@@ -1569,29 +1666,209 @@ function pattern(g,mat,s){
  for(let j=0;j<3;j++)f[i*4+j]+=n}
  c.putImageData(img,0,0);return mats[id]=g.createPattern(c.canvas,'repeat')
 }
-function walls(g,bs,s,ox,oy){
- g.save();g.scale(s,s);g.translate(-ox,-oy);g.lineCap='butt';
- for(let b of bs){
- const p=b.p,d=.88+hash(b.i)*.76;
- for(let i=0;i<p.length;i+=2){
- let j=(i+2)%p.length,x=p[i],y=p[i+1],dx=p[j]-x,dy=p[j+1]-y,l=Math.hypot(dx,dy);if(l<.2)continue;
- if(Math.max(x,x+dx)<ox-1.6||Math.max(y,y+dy)<oy-1.6||Math.min(x,x+dx)>ox+KACHEL_PX/s+.5||Math.min(y,y+dy)>oy+KACHEL_PX/s+.5)continue;
- let col=['#ce9060','#e4bc86','#cab498','#d8a56b','#ecd3a2'][Math.floor(hash(b.i+i)*5)];
- g.beginPath();g.moveTo(x,y);g.lineTo(x+dx,y+dy);g.lineTo(x+dx+d*.7,y+dy+d);g.lineTo(x+d*.7,y+d);g.closePath();g.fillStyle=col;g.fill();
- g.fillStyle='#34202c66';g.fill();
- if(l>2.2&&Math.abs(dx/l-.7*dy/l)>.35){
- for(let q=1.2;q<l-.3;q+=2.9){
- let a=x+dx*q/l,b=y+dy*q/l;
- g.save();
-   g.transform(dx/l,dy/l,d*.7,d,a,b);
-   g.fillStyle='#2d2529';g.fillRect(-.46,.06,.92,.78);g.fillStyle='#172431';g.fillRect(-.32,.11,.64,.65);
-   g.fillStyle='#9ca797';g.fillRect(-.29,.155,.13,.45);
-   g.fillStyle=hash(i+53*b)>.5?'#32544b':'#753c25';g.fillRect(-.68,.1,.25,.64);g.fillRect(.43,.1,.25,.64);
-   g.fillStyle='#f8c989';g.fillRect(-.55,.76,1.1,.11);g.restore();
-   g.lineWidth=.17;g.strokeStyle='#32282a';g.beginPath();g.moveTo(a+.14,b+.21);g.lineTo(a+.62*d,b+.91*d);g.stroke();
- g.strokeStyle='#f9d1a3';g.lineWidth=.09;g.beginPath();g.moveTo(a+.51*d-.39*dx/l,b+.8*d-.39*dy/l);g.lineTo(a+.51*d+.39*dx/l,b+.8*d+.39*dy/l);g.stroke()}
+// 7.6 · Gemeinsame Höhenbasis für Gelände, Traufen und Schlagschatten.
+// Der Grundriss bleibt ortsfest. Die Höhe der Traufe ist für jedes Haus konstant,
+// die sichtbare Fassade ist dagegen am tieferen Ende der Gasse länger.
+let reliefLight=null, roofGrid, roofs;
+// 7.9. Counts include the ground floor. They are visual estimates, not survey data.
+// This local classification never changes building outlines, driveable widths or the DEM.
+function houseProfile(q,b,cx,cy,area){
+ const id=b.i,k=q.j||0,seed=id%100003*91+k*167;
+ const u=hash(seed+52),v=hash(seed+337);
+ if(q===b){
+  if(id===238427483)return {kind:'arpa',levels:2,meters:11.2,paint:0};
+  if(id===1077965933)return {kind:'panitteri',levels:2,meters:10.7,paint:4};
+  return {kind:'monument',levels:2,meters:12.4,paint:4}
  }
- }}
+ if(id===1076567015)return {kind:'ciaccio',levels:3,meters:13.05,paint:4};
+ let main=false,avenue=false,smallLane=false,old=false,front=false;
+ for(const i of ausGitter(gitterStr,cx-23,cy-23,cx+23,cy+23)){
+  const s=str[i];if(s.d)continue;
+  const radius=Math.min(9,Math.sqrt(area)*.65)+s.b*.5;
+  for(let j=2;j<s.p.length;j+=2){
+   const d=abstandSeg(cx,cy,s.p[j-2],s.p[j-1],s.p[j],s.p[j+1])[0];
+   if(d>radius+(s.n===corsoN?12:5))continue;
+   if(s.n===corsoN)main=true;
+   else if(BELEBT_N.has(s.n))avenue=true;
+   else if(s.name==='Vicolo Oddo')old=true;
+   else if(s.name.startsWith('Vicolo Saracen'))smallLane=true;
+   if(d<radius+2.6)front=true;
+   break
+  }
+ }
+ const kind=main?'corso':avenue?'avenue':b.z==='s'||smallLane?'lane':b.z==='n'?'modern':'old';
+ const small=area<17,thin=area<29,block=hash(id%123457+204);
+ // Where the Corso widens there are taller apartment houses, while short side
+ // wings, yards and houses near the Saracen lanes retain their lower profiles.
+ let levels;
+ if(small&&!main)levels=u<.54?1:2;
+ else if(main)levels=u<.12?2:u<(cy>1130?.55:.73)?3:4;
+ else if(avenue||kind==='modern')levels=(u*.67+block*.33)<.21?2:u<.55?3:4;
+ else if(old)levels=3;
+ else if(kind==='lane')levels=u<(smallLane?.42:.59)?2:u<.97||thin?3:4;
+ else if(!front&&thin)levels=u<.2?1:u<.75?2:3;
+ else levels=u<(front?.21:.35)?2:u<(front?.81:.91)?3:4;
+ const meters=levels*(kind==='corso'?3.26:kind==='lane'?2.9:3.04)+(main?.78:.4)+.48*(v-.5);
+ const paint=Math.min(9,Math.floor(hash(seed+600)*10));
+ return {kind,levels,meters,paint,seed}
+}
+function prepareRelief(){
+ roofGrid=neuesGitter();roofs=[];reliefLight=null;
+ for(const b of geb){
+  for(const q of b.d.length?b.d:[b]){
+   const p=q.p;let sum=0,cx=0,cy=0,lo=Infinity,hi=-Infinity;
+   for(let i=0;i<p.length;i+=2){
+    let j=(i+2)%p.length,x=p[i],y=p[i+1],a=p[j],v=p[j+1];
+    let h=quota(x,y);lo=Math.min(lo,h);hi=Math.max(hi,h);
+    const w=x*v-y*a;sum+=w;cx+=w*(x+a);cy+=w*(y+v)
+   }
+   cx=Math.abs(sum)>.001?cx/(3*sum):(q.bb[0]+q.bb[2])*.5;
+   cy=Math.abs(sum)>.001?cy/(3*sum):(q.bb[1]+q.bb[3])*.5;
+   const base=clamp(quota(cx,cy),lo,hi);
+   const profile=houseProfile(q,b,cx,cy,Math.abs(sum)*.5);
+   q.home=profile;
+   const house=profile.meters;
+   q.baseZ=base;q.eave=Math.max(base+house,hi+2.7);q.winding=sum<0?-1:1;
+   q.roofIndex=roofs.length;q.trim=null;q.blockId=b.i;
+   insGitter(roofGrid,q.bb,roofs.length,.4);roofs.push(q)
+  }
+  b.d.sort((a,c)=>a.eave-c.eave||a.j-c.j)
+ }
+}
+function roofAt(x,y,except){
+ const ar=roofGrid.z.get(Math.floor(x/ZELLE)*100000+Math.floor(y/ZELLE));
+ if(ar)for(let k of ar){
+  const q=roofs[k],b=q.bb;
+  if(q!==except&&b[0]<=x&&x<=b[2]&&b[1]<=y&&y<=b[3]&&punktInPoly(x,y,q.p))return q
+ }
+}
+// Die Kanten teilen sich an jedem Wechsel des Nachbardaches. Einmal je sichtbarer Parzelle.
+function roofRuns(q){
+ if(q.trim)return q.trim;
+ const out=q.trim=[],p=q.p;
+ for(let i=0;i<p.length;i+=2){
+  let j=(i+2)%p.length,x=p[i],y=p[i+1],dx=p[j]-x,dy=p[j+1]-y,len=Math.hypot(dx,dy);
+  if(len<.15)continue;
+  const u=dx/len,v=dy/len,nx=v*q.winding,ny=-u*q.winding;
+  const n=Math.ceil(len/.82);let start=0,near;
+  for(let k=0;k<=n;k++){
+   let l=(k+.5)*len/n;
+   const other=k===n?null:roofAt(x+u*l+.16*nx,y+v*l+.16*ny,q);
+   if(k===0)near=other;
+   if(other===near)continue;
+   const A=len*start/n,B=len*k/n,a=x+u*A,b=y+v*A,c=x+u*B,d=y+v*B;
+   if(!near||q.eave>near.eave+.25){
+    let h0=q.eave-(near?near.eave:quota(a,b)),h1=q.eave-(near?near.eave:quota(c,d));
+    out.push({a,b,c,d,h0,h1,near,u,v,home:q.home,len:B-A,facing:nx*.66+ny*.87,seed:q.blockId+i*7+k})
+   }
+   start=k;near=other
+  }
+ }
+ return out
+}
+function terrainLight(g,ox,oy,s){
+ if(!reliefLight){
+  const f=buf(232,167),img=f.createImageData(232,167);
+  for(let j=0;j<167;j++)for(let i=0;i<232;i++){
+   const x=i*10,y=j*10,h=quota(x,y);
+   const l=quota(x-10,y),r=quota(x+10,y),a=quota(x,y-10),b=quota(x,y+10);
+   const exposure=clamp((r-l+b-a)*.155+(4*h-l-r-a-b)*.105,-1,1);
+   const k=4*(j*232+i),rgb=exposure>0?[255,210,122]:[25,32,63];
+   img.data[k]=rgb[0];img.data[k+1]=rgb[1];img.data[k+2]=rgb[2];img.data[k+3]=Math.round(Math.abs(exposure)*(exposure>0?51:81))
+  }
+  f.putImageData(img,0,0);reliefLight=f.canvas
+ }
+ const w=KACHEL_PX/(s*10);
+ g.drawImage(reliefLight,ox/10+.5,oy/10+.5,w,w,0,0,KACHEL_PX,KACHEL_PX)
+}
+function shadeStrip(g,e,r0,r1){
+ const {a,b,c,d}=e;
+ g.moveTo(a,b);g.lineTo(c,d);g.lineTo(c+.71*r1,d+r1);g.lineTo(a+.71*r0,b+r0);g.closePath()
+}
+function drawRelief(g,ox,oy,s,onRoof){
+ const end=KACHEL_PX/s,x1=ox+end,y1=oy+end;
+ const ids=ausGitter(roofGrid,ox-10,oy-10,x1+1,y1+1),edges=[];
+ for(const id of ids){
+  const q=roofs[id],b=q.bb;
+  if(b[0]>x1+1||b[1]>y1+1||b[2]<ox-10||b[3]<oy-10)continue;
+  for(let e of roofRuns(q)){
+   if(Boolean(e.near)!==onRoof||Math.min(e.a,e.c)>x1+1||Math.min(e.b,e.d)>y1+1||Math.max(e.a,e.c)<ox-10||Math.max(e.b,e.d)<oy-10)continue;
+   edges.push(e)
+  }
+ }
+ g.save();g.scale(s,s);g.translate(-ox,-oy);
+ g.lineCap='butt';g.lineJoin='round';
+ if(!onRoof){
+  // Schattenspitze über dem Terrain schneiden. Die tiefer liegende Seite erhält den längeren Schatten.
+  g.beginPath();
+  for(let e of edges)if(e.facing>.01){
+   const shadow=(x,y,h)=>clamp(h*.54/(1+.66*climb(x,y,.953)),.3,9.5);
+   shadeStrip(g,e,shadow(e.a,e.b,e.h0),shadow(e.c,e.d,e.h1))
+  }
+  g.fillStyle='rgba(20,18,40,.44)';g.fill()
+ }else edges.sort((a,b)=>a.near.eave-b.near.eave);
+ for(const e of edges){
+  const {a,b,c,d,h0,h1,u,v,len,near,facing,seed}=e;
+  if(near){
+   // An der Brandwand nur die tiefer liegende Dachfläche abdunkeln.
+   g.save();g.beginPath();pfad(g,near.p,1,0,0);g.closePath();g.clip();
+   if(facing>.01){
+    g.beginPath();shadeStrip(g,e,h0*.56,h1*.56);g.fillStyle='rgba(21,15,37,.47)';g.fill();
+    g.beginPath();shadeStrip(g,e,h0*.35,h1*.35);g.fillStyle='rgba(26,18,29,.26)';g.fill()
+   }
+  }
+  if(facing>.035){
+   const A=clamp(h0*.182,.05,near?2.45:2.08),B=clamp(h1*.182,.05,near?2.45:2.08);
+   const rows=near?clamp(Math.round((h0+h1)/6.6),1,4):e.home.levels;
+   g.beginPath();shadeStrip(g,e,A,B);
+   g.fillStyle=['#bc805d','#e3b17f','#d3b798','#d5986c','#e3c296'][Math.floor(hash(seed)*4.999)];g.fill();
+   g.fillStyle=u*v>0?'#38213b70':'#39213a45';g.fill();g.strokeStyle='#251c25';g.lineWidth=.065;g.stroke();
+   if(facing>.24&&len>.8){
+    const slots=Math.max(1,Math.floor(len/2.42)),w=len/slots;
+    for(let n=0;n<rows;n++){
+     let f=n/rows;
+     g.beginPath();g.moveTo(a+.71*A*f,b+A*f);g.lineTo(c+.71*B*f,d+B*f);
+     g.strokeStyle='#40283bae';g.lineWidth=.09;g.stroke();
+     for(let k=0;k<slots;k++){
+      const t=(k+.5)/slots,J=(A+(B-A)*t)/rows,X=a+(c-a)*t,Y=b+(d-b)*t;
+      g.save();g.transform(u,v,.71*J,J,X+.71*J*n,Y+J*n);
+      if(!near&&w>1.55&&J>.32){
+       const kind=e.home.kind,open=n!==rows-1;
+       const balcony=open&&kind!=='monument'&&(kind==='modern'||kind==='avenue'||hash(seed+41*k+n)>(kind==='lane'?.54:kind==='corso'?.19:.36));
+       if(!open&&(k===0||hash(seed+33*k)>.51)){
+        const garage=kind==='modern'||kind==='avenue';
+        const rad=garage?.91:.71;
+        g.fillStyle='#dfbf94';g.fillRect(-rad,.09,2*rad,.91);
+        g.fillStyle='#282330';g.fillRect(-rad+.06,.14,2*rad-.12,.86);
+        g.fillStyle=garage?'#77807e':'#553e2d';g.fillRect(-rad+.14,.26,2*rad-.28,.74);
+        g.fillStyle='#211c24';g.fillRect(-.04,.26,.08,.74);
+        if(garage)for(let f=.3;f<1;f+=.16)g.fillRect(-rad+.14,f,2*rad-.28,.036);
+        g.restore();continue
+       }
+       g.fillStyle='#422b2b';g.fillRect(-.51,.1,1.02,.76);
+       g.fillStyle='#142331';g.fillRect(-.4,.15,.8,.67);
+       g.fillStyle=hash(seed+11)>.42?'#306157':'#843a30';g.fillRect(-.72,.14,.29,.66);g.fillRect(.43,.14,.29,.66);
+       g.fillStyle='#a5bcbc';g.fillRect(-.31,.2,.11,.44);
+       g.fillStyle='#ffdaac';g.fillRect(-.59,.78,1.18,.09);
+       if(balcony){
+        g.fillStyle='#dfbf94';g.fillRect(-.94,.83,1.88,.27);g.fillStyle='#1f1923';g.fillRect(-.86,.57,1.72,.08);g.fillRect(-.85,.89,1.7,.09);
+        for(let l=-.83;l<.85;l+=.28)g.fillRect(l,.56,.052,.39)
+       }
+      }else{
+       g.fillStyle='#38223350';g.fillRect(-.04,.08,.062,.76);
+       g.fillStyle='#ffdfac6b';g.fillRect(-w*.36,.65,w*.65,.08);
+       if(w>1.45&&J>.45&&hash(seed+k*3+n)>.65){g.fillStyle='#2d2431';g.fillRect(-.45,.22,.46,.31)}
+      }
+      g.restore()
+     }
+    }
+   }
+  }
+  if(near){
+   g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.strokeStyle='#251926aa';g.lineWidth=.21;g.stroke();g.restore();
+   g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.strokeStyle='#ffe0ab';g.lineWidth=.078;g.stroke()
+  }
+ }
  g.restore()
 }
 function zeichneBaum(g,[x,y,r,t],s,ox,oy){
@@ -1703,34 +1980,187 @@ function scooterBody(dl,police=false,intercept=false){
  let u=ctx.createRadialGradient(-.7,0,0,-.7,0,2.6);u.addColorStop(0,b+'bc');u.addColorStop(1,b+'00');dot(-.7,0,2.6,u)
  }
 }
-function drawRoadGuide(){
+// Neigung aus Fahrerperspektive. Die goldene Linie bleibt auf der Straßenachse.
+// Feste Messpunkte pro Segment, lokaler Straßengraph statt Blickrichtung auf die Karte.
+const hillUp='#ff9954',hillDown='#59ecd6',hillInk='#171928';
+let gradePins=[],lastSigns=[],gradePos=null;
+function gradeCandidates(player){
+ const start=snap(player);
+ if(!start||start.d>7)return [];
+ const open=new Map(),best=new Map(),out=[];
+ function enqueue(p,d){
+  if(d<48&&d<(best.get(p)??Infinity)){best.set(p,d);open.set(p,d)}
+ }
+ function visit(a,b,len,offset,limit=1){
+  const n=Math.max(1,Math.ceil(len/7.8)),dx=b.x-a.x,dy=b.y-a.y;
+  if(len<.6)return;
+  const angle=Math.atan2(dy,dx);
+  for(let i=0;i<n;i++){
+   const t=(i+.5)/n,l=t*len;
+   if(l>limit*len)break;
+   const d=offset+l;
+   if(d<4.2||d>46)continue;
+   const x=a.x+t*dx,y=a.y+t*dy;
+   if(Math.hypot(x-player.x,y-player.y)<4.2)continue;
+   const slope=Math.round(100*climb(x,y,angle));
+   if(Math.abs(slope)<4||coveredAt({x,y})||aufDach(x,y))continue;
+   out.push({x,y,d,angle,slope,key:Math.round(x*10)*1e5+Math.round(y*10)})
+  }
+ }
+ const {u,v,l}=start.e,du=dist(start,u),dv=dist(start,v);
+ enqueue(u,du);enqueue(v,dv);
+ visit(u,v,l,-du,1);visit(v,u,l,-dv,1);
+ while(open.size){
+  let p,cost=Infinity;
+  for(let [q,d] of open)if(d<cost){p=q;cost=d}
+  open.delete(p);
+  for(let [q,len] of p.links){
+   if(p===u&&q===v||p===v&&q===u)continue;
+   enqueue(q,cost+len)
+  }
+ }
+ for(const [p,cost] of best)for(const [q,len] of p.links){
+  if(p===u&&q===v||p===v&&q===u||len<.6)continue;
+  const end=best.get(q)??Infinity;
+  if(end>cost-len+.01)visit(p,q,len,cost,Math.min(1,.5+(end-cost)/(2*len)))
+ }
+ return out
+}
+function refreshGrades(){
+ if(gradePos&&dist(gradePos,R)<.85&&gradePos.graph===segments)return;
+ gradePos={x:R.x,y:R.y,graph:segments};
+ const prev=new Set(lastSigns.map(p=>p.key));
+ gradePins=gradeCandidates(R);
+ for(const p of gradePins){
+   p.route=false;
+   for(let j=0;j<game.guide.length&&j<50;j++){
+    const a=game.guide[j];
+    if(Math.abs(a.x-p.x)<1.1&&Math.abs(a.y-p.y)<1.1&&dist(a,p)<1.1){p.route=true;break}
+   }
+   p.priority=Math.abs(p.d-10.5)-(prev.has(p.key)?5:0)-(p.route?5:0);
+ }
+ gradePins.sort((a,b)=>a.priority-b.priority)
+}
+// Kleine grafische Rampe, auch ohne Farberkennung eindeutig.
+function slopeMark(g,x,y,w,slope,c){
+ const dir=Math.sign(slope),rise=dir*Math.min(.61,.33+Math.abs(slope)*.018);
+ g.save();g.translate(x,y);g.scale(w,w);
+ const lo=.34+rise/2,hi=.34-rise/2;
+ g.fillStyle=c;g.beginPath();g.moveTo(0,lo+.09);g.lineTo(1,hi+.09);g.lineTo(1,.83);g.lineTo(0,.83);g.closePath();g.fill();
+ g.lineCap='round';g.lineJoin='round';g.strokeStyle='#fff5da';g.lineWidth=.11;
+ g.translate(.49,.205);g.rotate(-Math.atan(rise));
+ g.beginPath();g.moveTo(-.48,0);g.lineTo(.46,0);g.moveTo(.23,-.19);g.lineTo(.46,0);g.lineTo(.23,.19);g.stroke();g.restore()
+}
+const gradeText=n=>(n>0?'+':n<0?'−':'')+Math.abs(n)+'%';
+function drawGrades(ox,oy){
+ if(game.screen!=='run'||!segments.length){lastSigns=[];return}
+ refreshGrades();lastSigns=[];
+ const rx=(R.x-ox)*kam.z,ry=(R.y-oy)*kam.z,wide=vh<551&&vw>vh;
+ const limit=game.pursuit||game.race?2:3;
+ const reserved=[{x:rx,y:ry,w:85,h:85},{x:vw/2,y:vh-60,w:141,h:114},
+ {x:vw-58,y:95,w:128,h:191},{x:vw*.32,y:75,w:vw*.64,h:154},
+ {x:vw-72,y:vh-88,w:146,h:181},{x:50,y:vh-79,w:111,h:131}];
+ if(!$('stop').hidden||game.pursuit||game.race||game.toast>0)reserved.push({x:vw/2,y:vh-(wide?110:clamp(.21*vh,137,175)+54),w:270,h:63});
+ if(game.club)reserved.push({x:(game.club.x-ox)*kam.z,y:(game.club.y-oy)*kam.z-80,w:136,h:40});
+ if(focus)reserved.push({x:(focus.x-ox)*kam.z,y:(focus.y-oy)*kam.z,w:56,h:64});
+ ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
+ for(let p of gradePins){
+  const X=(p.x-ox)*kam.z,Y=(p.y-oy)*kam.z;
+  if(X<5||Y<4||X>vw-5||Y>vh-24)continue;
+  const angle=Math.atan2(p.y-R.y,p.x-R.x);
+  if(lastSigns.some(o=>Math.abs(wrap(angle-o.bearing))<.64||Math.abs(wrap(p.angle-o.road.angle))<.56||dist(o.road,p)<6.8))continue;
+  const u=Math.cos(p.angle),v=Math.sin(p.angle),w=61,h=26;
+  let spot;
+  for(const f of [1,-1]){
+   const x=clamp(X-v*46*f,w/2+5,vw-w/2-5),y=Y+u*40*f-7;
+   if(y<h/2+5||y>vh-42||Math.hypot(x-X,y-Y)<30)continue;
+   if(reserved.some(k=>Math.abs(x-k.x)<(w+k.w)*.5+5&&Math.abs(y-k.y)<(h+k.h)*.5+4))continue;
+   spot={x,y,w,h};break
+  }
+  if(!spot)continue;
+  const {x,y}=spot,color=p.slope>0?hillUp:hillDown;
+  reserved.push(spot);lastSigns.push({...spot,key:p.key,bearing:angle,road:p});
+  // Die farbigen Markierungen rahmen die Spur ein. Fahrzeuge werden darüber gezeichnet.
+  const side=((x-X)*-v+(y-Y)*u)>0?1:-1;
+  ctx.lineCap=ctx.lineJoin='round';
+  ctx.beginPath();ctx.moveTo(X-side*v*10,Y+side*u*10);ctx.lineTo(x,y);
+  ctx.strokeStyle=hillInk;ctx.lineWidth=3.5;ctx.stroke();ctx.strokeStyle=color;ctx.lineWidth=1.6;ctx.stroke();
+  ctx.save();ctx.translate(X,Y);ctx.rotate(p.angle);ctx.beginPath();
+  for(let f of [-1,1])for(let i=0;i<(Math.abs(p.slope)>=9?3:2);i++){
+   const z=4-5.8*i;ctx.moveTo(z-2,14*f);ctx.lineTo(z+1,8*f)
+  }
+  ctx.strokeStyle=hillInk;ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle=color;ctx.lineWidth=2.8;ctx.stroke();ctx.restore();
+  rect(x-w/2,y-h/2+2,w,h,7,'#15132680');
+  rect(x-w/2,y-h/2,w,h,7,hillInk,color,1.6);
+  slopeMark(ctx,x-25,y-7,17,p.slope,color);
+  ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 13px sans-serif';ctx.fillText(gradeText(p.slope),x+10,y+.8,34);
+  if(lastSigns.length>=limit)break
+ }
+ ctx.restore()
+}
+let gradeDisplay='';
+function gradeHUD(){
+ const n=Math.sign(R.v<-.22?-R.slope:R.slope)*Math.round(100*Math.abs(R.slope));
+ const level=Math.abs(n)<1,h=Math.round(quota(R.x,R.y));
+ const key=n+'@'+h;if(key===gradeDisplay)return;gradeDisplay=key;
+ const name=level?tr('Eben','Level','Piano'):n>0?tr('Bergauf','Uphill','Salita'):tr('Bergab','Downhill','Discesa');
+ const color=level?'#ffe6ac':n>0?hillUp:hillDown;
+ $('quota').textContent=h+' m';
+ const cv=$('gradeIcon'),g=cv.getContext('2d');
+ cv.setAttribute('aria-label',name+' '+gradeText(n));
+ g.setTransform(3,0,0,3,0,0);g.fillStyle=hillInk;g.fillRect(0,0,102,39);
+ slopeMark(g,6,9,29,level?0:n,color);
+ g.fillStyle=color;g.textAlign='center';g.font='bold 10px sans-serif';g.fillText(name.toUpperCase(),68,13,57);
+ g.font='bold 19px sans-serif';g.fillText(gradeText(n),68,33,58)
+}
+
+function drawRoadGuide(projectY=null){
  if(!focus||game.free&&!game.detour)return;
  ctx.save();ctx.lineJoin=ctx.lineCap='round';
  let path=game.guide;
- ctx.beginPath();for(let j=0;j<Math.min(path.length,63);j++){let q=path[j];ctx.lineTo(q.x,q.y)}
- ctx.lineWidth=.45;ctx.strokeStyle='#14303c73';ctx.stroke();ctx.lineWidth=.215;ctx.strokeStyle='#ffde65';ctx.stroke();
- for(let j=1;j<Math.min(path.length-1,65);j++){let q=path[j],n=path[j+1];if(Math.floor(q.s/6)===Math.floor(path[j-1].s/6))continue;ctx.save();ctx.translate(q.x,q.y);ctx.rotate(Math.atan2(n.y-q.y,n.x-q.x));ctx.beginPath();ctx.moveTo(-.34,-.38);ctx.lineTo(.18,0);ctx.lineTo(-.34,.38);ctx.lineWidth=.42;ctx.strokeStyle=ink;ctx.stroke();ctx.lineWidth=.24;ctx.strokeStyle='#ffec8a';ctx.stroke();ctx.restore()}
+ if(projectY)path=path.slice(0,66).map((q,i,route)=>{
+  const a=route[Math.max(0,i-1)],slope=climb(q.x,q.y,Math.atan2(q.y-a.y,q.x-a.x));
+  return {x:q.x,y:projectY(q.x,q.y),s:q.s,slope,hidden:dist(R,q)>3.6&&!!coveredAt(q)}
+ });
+ ctx.beginPath();for(let j=0;j<Math.min(path.length,63);j++){let q=path[j];if(j===0||q.hidden||path[j-1].hidden)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y)}
+ ctx.lineWidth=.48;ctx.strokeStyle='#14303c91';ctx.stroke();
+ // Höhenfarbe am Rand der Führung. Die Mitte bleibt durchgehend gold.
+ ctx.save();ctx.globalAlpha=.68;ctx.lineWidth=.56;
+ for(const dir of [-1,1]){
+  ctx.beginPath();
+  for(let i=1;i<Math.min(path.length,63);i++){
+   const a=path[i-1],b=path[i];
+   if(a.hidden||b.hidden)continue;
+   if(b.slope===undefined)b.slope=climb(b.x,b.y,Math.atan2(b.y-a.y,b.x-a.x));
+   if(b.slope*dir<.04)continue;
+   ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)
+  }
+  ctx.strokeStyle=dir>0?hillUp:hillDown;ctx.stroke()
+ }
+ ctx.restore();ctx.beginPath();for(let j=0;j<Math.min(path.length,63);j++){let q=path[j];if(j===0||q.hidden||path[j-1].hidden)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y)}
+ ctx.lineWidth=.215;ctx.strokeStyle='#ffde65';ctx.stroke();
+ for(let j=1;j<Math.min(path.length-1,65);j++){let q=path[j],n=path[j+1];if(q.hidden||n.hidden||Math.floor(q.s/6)===Math.floor(path[j-1].s/6))continue;ctx.save();ctx.translate(q.x,q.y);ctx.rotate(Math.atan2(n.y-q.y,n.x-q.x));ctx.beginPath();ctx.moveTo(-.34,-.38);ctx.lineTo(.18,0);ctx.lineTo(-.34,.38);ctx.lineWidth=.42;ctx.strokeStyle=ink;ctx.stroke();ctx.lineWidth=.24;ctx.strokeStyle=q.slope>.04?hillUp:q.slope<-.04?hillDown:'#ffec8a';ctx.stroke();ctx.restore()}
  ctx.restore()
 }
-function drawArcade(){
+function drawArcade(projectY=(_,y)=>y){
  if(focus&&!game.race){
- let {x,y}=focus;
+ let {x,y}=focus;y=projectY(x,y);
  dot(x,y,3,'#ffbb1d63');dot(x,y,1.95+Math.sin(spiel.zeit*4)*.3,'#ffee913b');dot(x,y,1.3,ink);dot(x,y,1.09,gold);
  ctx.save();ctx.font='900 1.6px sans-serif';ctx.fillStyle=ink;ctx.textAlign='center';ctx.fillText(focus.type==='garage'?'+':game.pickup?'↑':'✓',x,y+.56);ctx.restore()
  }
  for(let c of game.cops){
-  ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.kurs);ctx.scale(1.22,1.22);scooterBody(0,true,c.intercept);ctx.restore()}
- for(let p of game.particles){dot(p.x,p.y,.16*p.life,p.c)}
- if(!game.race&&game.shield>0){dot(R.x,R.y,2.1,'#4ef5df4d')}
+  ctx.save();ctx.translate(c.x,projectY(c.x,c.y));ctx.rotate(c.kurs);ctx.scale(1.22,1.22);scooterBody(0,true,c.intercept);ctx.restore()}
+ for(let p of game.particles){dot(p.x,projectY(p.x,p.y),.16*p.life,p.c)}
+ if(!game.race&&game.shield>0){dot(R.x,projectY(R.x,R.y),2.1,'#4ef5df4d')}
 }
-function drawPointer(ox,oy){
+function drawPointer(ox,oy,bearing=0){
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
  const x=(R.x-ox)*kam.z,y=(R.y-oy)*kam.z;
  if(focus&&dist(R,focus)>5){
  const q=game.guide[Math.min(5,game.guide.length-1)]||focus;
- const a=navAngle??Math.atan2(q.y-R.y,q.x-R.x);ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.translate(Math.max(34,2.1*kam.z+14),0);
+ const a=(navAngle??Math.atan2(q.y-R.y,q.x-R.x))-bearing;ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.translate(Math.max(34,2.1*kam.z+14),0);
  ctx.fillStyle=gold;ctx.strokeStyle=ink;ctx.lineWidth=2.4;let z=new Path2D('M10 0L-8-9L-4 0L-8 9Z');ctx.fill(z);ctx.stroke(z);ctx.restore()}
- for(let c of game.cops){let d=dist(c,R);if(d>50||d<5)continue;let a=Math.atan2(c.y-R.y,c.x-R.x),r=clamp(2.1*kam.z+26,53,105);
+ for(let c of game.cops){let d=dist(c,R);if(d>50||d<5)continue;let a=Math.atan2(c.y-R.y,c.x-R.x)-bearing,r=clamp(2.1*kam.z+26,53,105);
  dot(x+Math.cos(a)*r,y+Math.sin(a)*r,5,ink);dot(x+Math.cos(a)*r,y+Math.sin(a)*r,3.6,'#ff6152')}
  ctx.restore()
 }
@@ -1827,11 +2257,11 @@ function roofTexture(g,type,s,variant){
  const n=14,m=13,w=Math.round(s*(k===4?.57:.68)*n),h=Math.round(s*.83*m),tx=buf(w,h);
  const tile=tx.createImageData(w,h),p=tile.data;
  const palette=[
- ['924627','af6040','cc7a45','87422f','bb6a38','865038','ac6042'],
+ ['874d37','995c44','b47a56','764539','ae663f','7f5546','a66550'],
  ['a67451','d59052','ab6c39','865435','9e603f','cc9460','855338'],
- ['d49558','e5a464','a4643f','e3aa74','d28854','ae7145','b67344'],
+ ['b68659','c6905e','996442','c8a576','b6835a','9f7657','ad7b58'],
  ['887159','786352','b9906e','ba8356','926648','ae7547','85664b'],
- ['bf4d26','d26634','a03e25','cf5026','c8562c','cd4a26','a94724']
+ ['ab552d','c66939','95452b','c05629','b35e35','b5542d','9d4b28']
  ][k].map(hex=>hex.match(/../g).map(x=>parseInt(x,16)));
  // Schattenfuge, abgerundete Nase und gewölbter Querschnitt. Pro Ziegel ein eigener Ton.
  for(let x=0;x<w;x++){
@@ -1959,7 +2389,7 @@ function warm(ox,oy,w,h,km){
  const go=idle=>{pendingTile=false;if(game.screen==='run'&&km===kachelM()&&(!idle||idle.timeRemaining()>4))kachelSofort(...next)};
  pendingTile=true;if(window.requestIdleCallback)requestIdleCallback(go);else setTimeout(go,1)
 }
-function lightPass(ox,oy,z){
+function lightPass(ox,oy,z,projectY=(_,y)=>y){
  const dusk=game.free?0:clamp((game.done-2)*.24,0,1);
  ctx.save();ctx.setTransform(1,0,0,1,0,0);
  const sun=ctx.createLinearGradient(0,0,cv.width*.61,cv.height);
@@ -1970,7 +2400,7 @@ function lightPass(ox,oy,z){
  ctx.setTransform(z,0,0,z,-ox*z,-oy*z);
  ctx.globalCompositeOperation='lighter';
  function beam(a){
- ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.kurs+(a.delta||0));ctx.translate(a.typ==='auto'?1.86:1,0);ctx.globalAlpha=dusk*(a===R?.9:.55);
+ ctx.save();ctx.translate(a.x,projectY(a.x,a.y));ctx.rotate(a.kurs+(a.delta||0));ctx.translate(a.typ==='auto'?1.86:1,0);ctx.globalAlpha=dusk*(a===R?.9:.55);
  let f=ctx.createRadialGradient(0,0,.01,0,0,9);f.addColorStop(0,'#ffec99ac');f.addColorStop(.26,'#ffdf9260');f.addColorStop(1,'#ffca5700');
  ctx.fillStyle=f;ctx.beginPath();ctx.moveTo(-.12,-.27);ctx.lineTo(9,-3.9);ctx.lineTo(9,3.9);ctx.lineTo(-.12,.27);ctx.fill();ctx.restore()
  }
@@ -2224,19 +2654,20 @@ const glyphData=[
  'M-7 6L1-2Q0-8 6-8L3-5L6-2L9-5Q9 1 4 1L-4 9Z'
 ];
 const signs=[];
-function shopSigns(ox,oy){
+function shopSigns(ox,oy,proj){
  const rx=(R.x-ox)*kam.z,ry=(R.y-oy)*kam.z;
  const visible=[];
  for(const q of places){
-  const sx=(q.x-ox)*kam.z,sy=(q.y-oy)*kam.z;
+  const pt=proj&&proj(q.x,q.y,.55),sx=pt?pt.x:(q.x-ox)*kam.z,sy=pt?pt.y:(q.y-oy)*kam.z;
   if(sx< -300||sx>vw+300||sy< -310||sy>vh+310)continue;
-  awning(q);
-  const a=q.front||{x:q.baseX,y:q.baseY};
-  let x=(a.x-ox)*kam.z,y=(a.y-oy)*kam.z;
+  if(!proj)awning(q);
+  const a=q.front||{x:q.baseX,y:q.baseY},surface=proj&&proj(a.x,a.y,3.2);
+  let x=surface?surface.x:(a.x-ox)*kam.z,y=surface?surface.y:(a.y-oy)*kam.z;
   const priority=q.id===focus?.id,d=dist(q,R);
+  if(proj&&(d>42||(!surface.visible&&!pt.visible&&d>8)))continue;
   if(d<9||priority){
    ctx.save();ctx.strokeStyle=q.hue;ctx.lineWidth=.16;ctx.setLineDash([.34,.19]);
-   ctx.beginPath();ctx.arc(q.x,q.y,1.52,0,Math.PI*2);ctx.stroke();ctx.restore()
+   ctx.beginPath();ctx.arc(q.x,proj?hillside.planY(q.x,q.y):q.y,1.52,0,Math.PI*2);ctx.stroke();ctx.restore()
   }
   if(x<-10||x>vw+10||y<0||y>vh-35){
    if(sx<0||sx>vw||sy<40||sy>vh-30)continue;
@@ -2247,7 +2678,7 @@ function shopSigns(ox,oy){
  if(!visible.length)return;
  visible.sort((a,b)=>Number(b.priority)-Number(a.priority)||a.d-b.d);
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
- const placed=[{x:rx,y:ry,w:72,h:75},{x:vw-58,y:85,w:126,h:174},{x:vw*.30,y:62,w:vw*.60,h:130}];
+ const placed=[...lastSigns,{x:rx,y:ry,w:72,h:75},{x:vw-58,y:85,w:126,h:174},{x:vw*.30,y:62,w:vw*.60,h:130}];
  const wide=vh<551&&vw>vh;
  placed.push({x:vw/2,y:vh-61,w:125,h:91},{x:vw-68,y:vh-81,w:137,h:151},{x:50,y:vh-78,w:110,h:100});
  if(!$('stop').hidden)placed.push({x:vw/2,y:vh-(wide?122:clamp(.21*vh,137,175)+56),w:Math.min(vw*(wide?.52:.94),312),h:66});
@@ -2365,7 +2796,7 @@ function placeOnAxis(q){
  return q
 }
 function navigateTo(q){
- focus=q;game.guide=[];game.routeTime=0;track=[];cursor=0;navAngle=null;
+ gradePos=null;lastSigns=[];focus=q;game.guide=[];game.routeTime=0;track=[];cursor=0;navAngle=null;
  if(!q)return;
  let path=itinerary(R,q),l=0;
  for(let i=1;i<path.length;i++){
@@ -2596,7 +3027,7 @@ function launch(free){
  if(game.guide.length>1&&!spiel.posQuelle&&dist(R,game.club)<2){R.kurs=navAngle;R.slope=climb(R.x,R.y,R.kurs)}
  Object.assign(game,{row:null,submit:Scores.begin(VERSION),busy:false,sent:false,error:'',draft:load('player','')});
  }
- phraseTime=AC?AC.currentTime+.51:0;beat=0;run();jingle('start');note(free?tr("Freie Fahrt · Karte oben rechts","Free ride · Map at top right","Giro libero · Mappa in alto a destra"):game.job.name+' · '+game.job.reward+' €',2);
+ hillside?.reset();phraseTime=AC?AC.currentTime+.51:0;beat=0;run();jingle('start');note(free?tr("Freie Fahrt · Karte oben rechts","Free ride · Map at top right","Giro libero · Mappa in alto a destra"):game.job.name+' · '+game.job.reward+' €',2);
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
  const fly=document.createElement('canvas');fly.width=vw;fly.height=vh;const g=fly.getContext('2d');g.fillStyle=ink;g.fillRect(0,0,vw,vh);
  const z=Math.min(vw/(kernBB[2]-kernBB[0]),vh/(kernBB[3]-kernBB[1]))*.91;
@@ -2774,13 +3205,16 @@ function home(){
 }
 function cont(){run();tonMotor?.lautstaerke(ton.an?.68:0)}
 function help(from=home){
- modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder ein Geheimpaket ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links lässt du den Motor aufheulen.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Streifenkontakt oder ein Zusammenstoß mit Passanten kostet ein Leben. Sammle 3 Münzen. Du hast dann 8 Sekunden Schutz und bekommst 6 € je gefangener Streife.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Ein Duell kostet kein Leben. Deine Lieferung bleibt erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.5<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a secret package with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Rev the engine on the left.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. Hitting a patrol or a pedestrian costs a life. Collect three coins for eight seconds of protection. Catch patrols for €6 each while protected.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold and you risk no lives.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.5<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con un pacco segreto da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. A sinistra puoi sgasare.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Se urti una pattuglia o un pedone perdi una vita. Con tre monete ottieni otto secondi di protezione e puoi prendere le pattuglie per 6 € ciascuna.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa e non rischi vite.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.5<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
+ modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder ein Geheimpaket ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links lässt du den Motor aufheulen.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Streifenkontakt oder ein Zusammenstoß mit Passanten kostet ein Leben. Sammle 3 Münzen. Du hast dann 8 Sekunden Schutz und bekommst 6 € je gefangener Streife.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Ein Duell kostet kein Leben. Deine Lieferung bleibt erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.9<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a secret package with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Rev the engine on the left.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. Hitting a patrol or a pedestrian costs a life. Collect three coins for eight seconds of protection. Catch patrols for €6 each while protected.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold and you risk no lives.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.9<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con un pacco segreto da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. A sinistra puoi sgasare.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Se urti una pattuglia o un pedone perdi una vita. Con tre monete ottieni otto secondi di protezione e puoi prendere le pattuglie per 6 € ciascuna.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa e non rischi vite.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.9<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
  button(tr("Verstanden","Got it","Ho capito"),from,'primary')
 }
 function pause(){
  modal(tr("Pause","Pause","Pausa"),'<p>'+(game.free?tr("Freie Fahrt","Free ride","Giro libero"):score()+tr(" Punkte · "," points · "," punti · ")+game.done+(game.done===1?tr(" Lieferung"," delivery"," consegna"):tr(" Lieferungen"," deliveries"," consegne")))+'</p>',cont);
  button(tr("Weiterfahren","Resume","Riprendi"),cont,'primary');button(tr("Stadtplan","Map","Mappa"),city);
  if(game.race)button(tr("Rennen abbrechen","Quit race","Abbandona gara"),()=>endDuel('cancel'),'choice');
+ if(window.SR3D&&!failed3D)button(tr('Draufsicht · ','Top view · ','Vista dall’alto · ')+(perspective?'3D':tr('Klassisch','Classic','Classica')),()=>{
+   perspective=!perspective;hillside?.reset();save('overheadRelief',perspective);lastSigns=[];cont()
+ },'choice');
  button('Motorino S1 · '+S1.colors[window.motorinoPaint][0],paintMenu,'choice');
  button(tr("Verfolgungs-Fokus · ","Chase focus · ","Focus inseguimento · ")+(game.autoFocus?tr("An","On","Sì"):tr("Aus","Off","No")),()=>{game.autoFocus=!game.autoFocus;save('autoFocus',game.autoFocus);pause()},'choice');
  button(tr("Kurvenhilfe · ","Steering assist · ","Sterzata assistita · ")+(game.assist?tr("An","On","Sì"):tr("Aus","Off","No")),()=>{game.assist=!game.assist;save('assist',game.assist);pause()},'choice');
@@ -2884,7 +3318,7 @@ function startDuel(id){
  const start=onCourse(road,0,-.92);
  Object.assign(R,start,{vorX:start.x,vorY:start.y,v:0,vx:0,vy:0,delta:0,lenk:0,slope:climb(start.x,start.y,start.kurs)});
  kam.x=R.x;kam.y=R.y;kam.z=zoomBasis()*ZOOM.stand;
- strasseTick=0;strasseAktualisieren();navigateTo(r.gates[0]);run();jingle('pickup')
+ hillside?.reset();strasseTick=0;strasseAktualisieren();navigateTo(r.gates[0]);run();jingle('pickup')
 }
 function restoreDuel(){
  const r=game.race;if(!r)return;
@@ -2948,11 +3382,11 @@ function raceStatus(){
  const gap=Math.round(r.ride-r.s);
  bar.textContent=r.started?(gap>=0?'1.':'2.')+' · '+(gap===0?tr("Kopf an Kopf","Neck and neck","Testa a testa"):Math.abs(gap)+' m '+(gap>=0?tr("vor ","ahead of ","davanti a "):tr("hinter ","behind ","dietro a "))+r.enemy.name)+' · '+Math.ceil(r.length-r.ride)+tr(" m bis Ziel"," m to finish"," m all’arrivo"):tr("Gas geben zum Start","Accelerate to start","Accelera per partire");
 }
-function drawCrew(){
+function drawCrew(projectY=(_,y)=>y){
  if(!game.club)return;
  const r=game.race,near=dist(R,game.club)<65;
  if(near){
-  ctx.save();ctx.translate(...D.start);ctx.rotate(D.startkurs);
+  ctx.save();ctx.translate(D.start[0],projectY(...D.start));ctx.rotate(D.startkurs);
   for(const [id,x] of [[1,-1.7],[2,1.7]]){
    if(r?.id===id)continue;
    ctx.save();ctx.translate(x,3.8);ctx.rotate(.37);ctx.scale(1.25,1.25);
@@ -2964,22 +3398,23 @@ function drawCrew(){
  if(!r)return;
  for(let i=r.gate;i<3;i++){
   const q=r.gates[i];if(dist(q,R)>70)continue;
-  ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.kurs);
+  ctx.save();ctx.translate(q.x,projectY(q.x,q.y));ctx.rotate(q.kurs);
   const c=i===2?'#fff5d6':'#ffce42';
   rect(-.42,-2.8,.84,5.6,0,'#1b1529');
   for(let j=0;j<14;j++)rect(j%2?-.4:0,-2.8+j*.4,.4,.4,0,c);
   for(let f of [-1,1]){dot(0,f*2.83,.38,ink);dot(0,f*2.83,.26,c)}
   ctx.restore()
  }
- ctx.save();ctx.translate(r.other.x,r.other.y);ctx.rotate(r.other.kurs);ctx.scale(1.24,1.24);
+ ctx.save();ctx.translate(r.other.x,projectY(r.other.x,r.other.y));ctx.rotate(r.other.kurs);ctx.scale(1.24,1.24);
  dot(.08,.15,1.15,'#15213047');S1.draw(ctx,r.enemy.paint,0,r.id);ctx.restore()
 }
-function crewLabel(ox,oy){
+function crewLabel(ox,oy,proj){
  const r=game.race;if(!game.club)return;
  const q=r?r.other:game.club;
  if(dist(R,q)>48)return;
  let x=(q.x-ox)*kam.z,y=(q.y-oy)*kam.z;
  if(!r){x-=Math.sin(D.startkurs)*kam.z*5;y+=Math.cos(D.startkurs)*kam.z*5}
+ if(proj){const t=proj(q.x-(r?0:Math.sin(D.startkurs)*5),q.y+(r?0:Math.cos(D.startkurs)*5),1.6);if(!t.visible&&dist(R,q)>7)return;x=t.x;y=t.y}
  if(x<0||x>vw||y<0||y>vh||(!r&&(y<185||dist(R,game.club)>13)))return;
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.textAlign='center';ctx.font='italic 900 13px system-ui';
  const w=r?64:124;
@@ -3048,10 +3483,7 @@ function updateUI(){
  if(game.screen!=='run')return;
  raceStatus();
  $('punkte').textContent=game.free?tr("Freie Fahrt","Free ride","Giro libero"):score()+tr(' P.',' pts',' pt');
- const slope=Math.round(R.slope*100);
- $('quota').textContent=Math.round(quota(R.x,R.y))+' m · '+(slope>0?'+':'')+slope+' %';
- shopUI();
- $('quota').className=slope>=8?'uphill':slope<=-8?'downhill':'';
+ gradeHUD();shopUI();
  $('hud').classList.toggle('cruise',game.free);
  const hearts=game.free?0:game.lives;
  if(game.hearts!==hearts){
@@ -3164,5 +3596,6 @@ window.addEventListener('blur',()=>{if(game.screen==='run')pause()});
 window.addEventListener('resize',()=>{if(game.screen==='panel'&&document.body.classList.contains('home'))poster()});
 soundState();
 
+let hillside=null,failed3D=false,perspective=!!window.SR3D&&load('overheadRelief',true);
 start();
 })();

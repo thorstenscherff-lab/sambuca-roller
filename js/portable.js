@@ -1,0 +1,133 @@
+// Built from tools/collina/raster.ts with portable.cjs
+window.SR_PORTABLE=function(){
+'use strict';
+const buffer=new ArrayBuffer(45*1048576),u=new Uint8Array(buffer),i=new Int32Array(buffer),v=new Float32Array(buffer);
+const memory={buffer,fill:(a,val,n)=>u.fill(val,a,a+n),copy:(a,b,n)=>u.copyWithin(a,b,b+n)};
+const {min,max}=Math,i32=x=>x|0,u32=x=>x>>>0,f32=x=>x;
+const load_i32=x=>i[x>>>2],load_f32=x=>v[x>>>2],load_u8=x=>u[x];
+const store_i32=(x,c)=>i[x>>>2]=c,store_f32=(x,c)=>v[x>>>2]=c;
+// Sambuca Roller · software depth buffer. All positions are in world metres.
+// Boxes: 16 MB material map, 8 MB surfaces, <= 1 Mpx colour/depth/occlusion, 60000 triangles, 4 MB road distances.
+const MB=1048576, MAP=MB, TEX=17*MB, RGB=25*MB, Z=29*MB, SAVE=33*MB, GEO=37*MB, ROAD=41*MB;
+let width=0,height=0;
+let cx,cy,scale,pitch;
+function rgba(r,g,b){return r|(g<<8)|(b<<16)|0xff000000}
+function mix(a,b,f){
+ let g=256-f;
+ return 0xff000000|(((((a&0xff00ff)*g+(b&0xff00ff)*f)>>>8)&0xff00ff))|(((((a&0xff00)*g+(b&0xff00)*f)>>>8)&0xff00))
+}
+// Orthographic projection along parallel rays. North remains up.
+function camera(w,h,x,y,s,shear){
+ width=w;height=h;cx=x;cy=y;scale=s;pitch=shear;
+ memory.fill(Z,0,w*h*4);
+ memory.fill(RGB,0,w*h*4)
+}
+// Soften contacts between walls and streets within each tile's gutter.
+function shade(){
+ let r=4*max(1,i32(.18*scale)),v=r*width,n=width*height*4;
+ for(let k=v;k<n-v;k+=4){
+  const z=load_f32(Z+k)+1.55;
+  let m=0;
+  if(load_f32(Z+k-r)>z)m+=12;
+  if(load_f32(Z+k+r)>z)m+=12;
+  if(load_f32(Z+k-v)>z)m+=18;
+  if(load_f32(Z+k+v)>z)m+=9;
+  if(m>0)store_i32(RGB+k,mix(load_i32(RGB+k),0xff29201e,m))
+ }
+}
+function texel(t,u,v){
+ return load_i32(TEX+(t<<16)+((v&127)<<9)+((u&127)<<2))
+}
+function filter(t,u,v){
+ let x=i32(Math.floor(u)),y=i32(Math.floor(v));
+ let a=i32((u-f32(x))*256),b=i32((v-f32(y))*256);
+ return mix(mix(texel(t,x,y),texel(t,x+1,y),a),mix(texel(t,x,y+1),texel(t,x+1,y+1),a),b)
+}
+// Screen space triangle interpolation. Depth increases with altitude.
+function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
+ if(y2<=0||y>=f32(height))return;
+ let dx1=x1-x,dy1=y1-y,dx2=x2-x,dy2=y2-y,det=dx1*dy2-dx2*dy1;
+ if(Math.abs(det)<.09)return;
+ let inv=1/det;
+ let l=dx2/dy2,b=dy1>0?dx1/dy1:0,c=y2>y1?(x2-x1)/(y2-y1):0;
+ let dq=((q1-q)*dy2-(q2-q)*dy1)*inv,nu=(q2-q-l*dy2*dq)/dy2;
+
+ let du=((u1-u)*dy2-(u2-u)*dy1)*inv,dv=((v1-v)*dy2-(v2-v)*dy1)*inv;
+ let nv=(v2-v-l*dy2*dv)/dy2,mu=(u2-u-l*dy2*du)/dy2;
+ const cut=ty>=128;
+ const red=tint&255,green=(tint>>8)&255,blue=(tint>>16)&255;
+ const solid=tint;
+ let stop=min(height,i32(Math.ceil(y2)));
+ for(let j=max(0,i32(Math.ceil(y)));j<stop;++j){
+  let t=f32(j)-y,xa=x+t*l,xb=f32(j)<y1?x+t*b:x1+(f32(j)-y1)*c;
+  let i=max(0,i32(Math.ceil(min(xa,xb)))),right=min(width,i32(Math.ceil(max(xa,xb))));
+  let offset=f32(i)-x;
+  let iz=q+nu*t+dq*offset,a=u+mu*t+du*offset,h=v+nv*t+dv*offset;
+  for(let k=(j*width+i)*4;i<right;i++,iz+=dq,a+=du,h+=dv,k+=4){
+   if(iz<=load_f32(Z+k))continue;
+   let color=solid;
+   if(ty>=0){
+    let uu=a,vv=h;
+    let m=ty&127,light=128;
+    if(!ty){
+     let X=i32((uu-640)*3),Y=i32((vv-260)*3);
+     let index=u32(X)<4096&&u32(Y)<4096?i32(load_u8(MAP+X+(Y<<12))):1;
+     m=index&15;
+     light=128-((index>>4)*4);
+     if(u32(X)<4093 && u32(Y)<4093 && m<8){
+      const U=(uu-640)*1.5,V=(vv-260)*1.5;
+      const r=ROAD+i32(U)+2048*i32(V);
+      const cu=U-f32(i32(U)),cv=V-f32(i32(V));
+      const nearest=i32(load_u8(r+i32(cu+.5)+(i32(cv+.5)<<11)));
+      if(nearest>=216)m=nearest&7;
+      else if(nearest>0){
+       const left=f32(load_u8(r)>>3),right=f32(load_u8(r+1)>>3);
+       const top=f32(load_u8(r+2048)>>3),bottom=f32(load_u8(r+2049)>>3);
+       const edge=(left+(right-left)*cu)*(1-cv)+(top+(bottom-top)*cu)*cv;
+       if(edge>=15.5){m=nearest&7;if(edge<17.4)light=light*85>>7;}
+       else if(edge>=14.75){m=9;light=light*84>>7;}
+       else if(edge>=12.5)m=8;
+       else if(edge>=12)m=9;
+      }
+      if(m>=3&&m<=7){
+       const nw=i32(load_u8(r))&7,ne=i32(load_u8(r+1))&7,sw=i32(load_u8(r+2048))&7,se=i32(load_u8(r+2049))&7;
+       if(nw!==ne||nw!==sw||nw!==se){
+        const topWeight=(nw===3?f32(1)-cu:f32(0))+(ne===3?cu:f32(0));
+        const bottomWeight=(sw===3?f32(1)-cu:f32(0))+(se===3?cu:f32(0));
+        if(topWeight*(f32(1)-cv)+bottomWeight*cv>=.5)m=3;
+        else if(m===3)m=nw>3?nw:ne>3?ne:sw>3?sw:se>3?se:3;
+       }
+      }
+     }
+     uu=(uu-640)*19.2;vv=(vv-260)*19.2;
+    }
+    const px=!cut?filter(m,uu,vv):texel(m,i32(uu),i32(vv));
+    if(cut&&(px>>>24)<115)continue;
+    let rr=min(255,((px&255)*red*light)>>14);
+    let gg=min(255,(((px>>8)&255)*green*light)>>14);
+    let bb=min(255,(((px>>16)&255)*blue*light)>>14);
+    color=rgba(rr,gg,bb)
+   }
+   if(ty===-2){store_i32(RGB+k,mix(load_i32(RGB+k),solid,119));continue}
+   store_i32(RGB+k,color|0xff000000);store_f32(Z+k,iz)
+  }
+ }
+}
+function draw(n){
+ for(let p=GEO;p<GEO+68*n;p+=68){
+  let h=load_f32(p+8),h1=load_f32(p+28),h2=load_f32(p+48);
+  let q=h+512,q1=h1+512,q2=h2+512;
+  let a=(load_f32(p)-cx)*scale,b=(load_f32(p+4)-cy-pitch*h)*scale;
+  let a1=(load_f32(p+20)-cx)*scale,b1=(load_f32(p+24)-cy-pitch*h1)*scale;
+  let a2=(load_f32(p+40)-cx)*scale,b2=(load_f32(p+44)-cy-pitch*h2)*scale;
+  if(max(max(a,a1),a2)<=0||min(min(a,a1),a2)>=f32(width)||max(max(b,b1),b2)<=0||min(min(b,b1),b2)>=f32(height))continue;
+  let o=p,j=p+20,k=p+40;
+  if(b>b1){let u=a;a=a1;a1=u;u=b;b=b1;b1=u;u=q;q=q1;q1=u;let t0=o;o=j;j=t0}
+  if(b1>b2){let u=a1;a1=a2;a2=u;u=b1;b1=b2;b2=u;u=q1;q1=q2;q2=u;let t0=j;j=k;k=t0}
+  if(b>b1){let u=a;a=a1;a1=u;u=b;b=b1;b1=u;u=q;q=q1;q1=u;let t0=o;o=j;j=t0}
+  triangle(a,b,q,load_f32(o+12),load_f32(o+16),a1,b1,q1,load_f32(j+12),load_f32(j+16),a2,b2,q2,load_f32(k+12),load_f32(k+16),load_i32(p+60),load_i32(p+64) )
+ }
+}
+
+return {memory,camera,shade,draw}
+};
