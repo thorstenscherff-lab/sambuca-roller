@@ -1,4 +1,4 @@
-/* Sambuca Roller 7.12 · North-up orthographic camera, metres, +Y south, +Z up.
+/* Sambuca Roller 7.13 · North-up orthographic camera, metres, +Y south, +Z up.
    Geometry is projected and depth-tested in raster.ts. No external runtime. */
 'use strict';
 window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pattern,roofTexture,flatRoof,roofDetails,trees,drawTree,coveredAt,passagen,belfry,inside,gateData,roofScene,roofAt,cityEdge,roads,driveable,roadWidth,occupiedAt}){
@@ -63,6 +63,20 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
     }
    }
   }
+  // Shallow cornice shadow and the weather tracks below damaged coping.
+  const eave=g.createLinearGradient(0,5,0,27);
+  eave.addColorStop(0,'#1a1323a3');eave.addColorStop(.24,'#31212c4d');eave.addColorStop(1,'#36232200');
+  box(0,6,128,22,eave);
+  if(n%10===2||n%10===4||n%10===7){
+   for(let i=0;i<18;i++){
+    const u=rnd()*128;
+    box(u,7,1+rnd()*3,5+rnd()*23,'#4e34262b');
+    box(u,7,1.3,5+rnd()*16,'#57312248')
+   }
+   g.beginPath();g.moveTo(6,72);
+   for(let k=0;k<8;k++)g.lineTo(3+rnd()*12,76+4*k);
+   g.lineWidth=1.6;g.strokeStyle='#49372ca6';g.stroke()
+  }
   if(n>=20&&n<30)return;
   const door=n>=10,shape=n%4,wide=door?58:44,ht=door?93:64,x=64-wide/2,y=door?34:29,r=door||n===30?wide*.49:0;
   arch(x+1,y+1,wide+14,ht+9,r+4,'#2918256b');
@@ -75,6 +89,13 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   }
   let top=y+(r?20:4);
   if(door){
+   // Fanlight above panelled doors and a blue-edged ceramic address plaque.
+   g.beginPath();
+   for(let i=-2;i<=2;i++){g.moveTo(64,top);g.lineTo(64+10*i,top-18+2.25*i*i)}
+   g.lineWidth=2;g.strokeStyle='#997456';g.stroke();
+   box(35,top-3,58,3,'#c29a6f');
+   box(103,46,16,15,'#744a36');box(102,45,16,14,'#ebe1be');box(104,47,12,10,'#315877');
+   box(106,49,8,6,'#eed298');
    box(x+3,top,wide-6,ht-20,wood);box(63,top,2,ht-20,'#251c23');
    for(let j=0;j<2;j++)for(let k=0;k<2;k++){
     box(39+j*27,top+4+k*34,22,29,'#251b22aa');box(40+j*27,top+6+k*34,20,27,wood);box(40+j*27,top+6+k*34,19,1,'#eeaa5f')
@@ -83,6 +104,13 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   }else{
    box(x+3,top,wide-7,ht-8,'#233443');
    box(x+5,top+2,10,ht-12,shape===1?'#e4be85':'#78909a');
+   const shine=g.createLinearGradient(x,top,x+14,top+ht);
+   shine.addColorStop(0,'#141623cc');shine.addColorStop(.35,'#9bccc74d');
+   shine.addColorStop(.37,'#27375259');shine.addColorStop(1,'#150c1ba3');
+   box(x+3,top,wide-7,ht-8,shine);
+   if(n===0||n===4||n===9){
+    box(68,top+2,9,ht-12,'#ffe0abbe');box(78,top+2,3,ht-12,'#bc805dca')
+   }
    box(64,top,2,ht-8,'#e1c49b');box(x+1,top+26,wide-3,2,'#ccb697');
    for(let a of shape===2?[44,65]:[x-20,x+wide+2]){
     box(a+3,y+3,20,ht+2,'#34233199');box(a,y,19,ht,wood);box(a,y,1,ht,'#dfba74');
@@ -96,15 +124,27 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
    }
   }
  }
+ // The ten 256px maps occupy 2.5 MB, independent of the number of streets.
+ // They are generated once. The rasterizer samples them in world space.
+ const closeups=new Uint8Array(memory,45*MB,10*256*256*4);
+ function fineTexture(i,paint){
+  const g=buf(256);paint(g);
+  closeups.set(g.getImageData(0,0,256,256).data,i*256*256*4)
+ }
  for(const [i,m] of ['','grass','walk','asphalt','paving_stones','cobblestone','concrete','dirt','walk','concrete','walk'].entries()){
   if(!i)continue;
-  tex(i,g=>{
-   g.fillStyle=pattern(g,m,20);g.fillRect(0,0,128,128);
-   if(i>=8){g.fillStyle=['#fff5ce62','#211929b5','#ffe6a9ac'][i-8];g.fillRect(0,0,128,128)}
-  })
+  const fine=i>=2&&i<=5||i===8;
+  const make=g=>{
+   const w=fine?256:128;
+   g.fillStyle=pattern(g,m,fine?38.4:20);g.fillRect(0,0,w,w);
+   if(i>=8){g.fillStyle=['#fff5ce62','#211929b5','#ffe6a9ac'][i-8];g.fillRect(0,0,w,w)}
+  };
+  if(fine)fineTexture(i===8?4:i-2,make);else tex(i,make)
  }
  for(let i=0;i<5;i++){
-  tex(16+i,g=>{g.scale(128/Math.round(17*(i===4?.57:.68)*14),128/183);g.fillStyle=roofTexture(g,i===4?1:0,17,i);g.fillRect(0,0,212,190)});
+  fineTexture(5+i,g=>{
+   g.fillStyle=roofTexture(g,i===4?1:0,34,i,true);g.fillRect(0,0,256,256)
+  });
   tex(21+i,g=>{g.scale(2/3,2/3);flatRoof(g,18,[4719,4720,4721,4722,4736][i],-2,-2,196,196,true)})
  }
  for(let i=0;i<=30;i++)tex(30+i,g=>plaster(g,i));
@@ -119,6 +159,14 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
    b(8,19,112,109,'#765c49');b(10,21,108,107,stone);b(15,26,98,102,'#31262b');
    const c=['#696960','#8e948c','#61615d','#455956','#746257'][i%5];
    for(let j=29;j<122;j+=8){b(18,j,92,7,c);b(18,j,92,1.5,'#efe7d275')}
+   for(let j=0;j<20;j++){
+    const x=19+hash(113*i+j)*86;
+    b(x,117-hash(531*i+j)*14,2,15,'#65432e41')
+   }
+   b(18,27,5,95,'#291c2480');b(105,27,4,95,'#35222670');
+   if(i%3===0)for(let k=0;k<5;k++){
+    b(28+k*15,43,12,9,'#a8b2a7');b(29+k*15,44,10,6,'#232a36')
+   }
    b(18,28,92,9,'#17172580');b(54,93,18,4,'#352e29');b(14,122,102,6,'#aea08f');return
   }
   if(kind==='attic'){
@@ -141,6 +189,17 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   for(const u of [x+6,66]){
    b(u,top+3,w*.5-10,100-top,store?'#27383b':'#35434a');
    b(u,top+3,w*.5-11,6,'#18232b');b(u+2,top+8,4,88-top,'#8dacac');
+   if(store){
+    for(let n=0;n<3;n++){
+     const a=u+4+n*10,h=6+hash(i+n)*10;
+     b(a,100-h,7,h,['#a87854','#d4a465','#8d543c'][n]);
+     b(a,99-h,6,2,'#ffe4bf')
+    }
+   }else if(i===1||i===4||i===7||royal){
+    b(u+6,top+6,8,88-top,'#f1d5a5a9');
+    b(u+8,top+6,2,88-top,'#f9e3b8c5')
+   }
+   b(u,top+9,w*.5-10,2,'#93b7b879');
    b(u,top+24,w*.5-10,3,royal?wood:'#ebd2aa')
   }
   b(62,top,4,115-top,wood);b(59,85,4,5,'#e8c874');
@@ -210,6 +269,22 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
    data[k*4]=v+6-18*algae;data[k*4+1]=v-4-7*algae;data[k*4+2]=v-15-23*algae;data[k*4+3]=255
   }
   g.putImageData(p,0,0);
+  // Pale brush repairs over old bitumen and some scattered mortar spots.
+  for(let j=0;j<4;j++){
+   const x=6+r(14510+j)*83,y=4+r(14410+j)*90;
+   const w=9+r(17610+j)*24,h=9+r(17410+j)*24;
+   g.fillStyle=j%2?'#ddd7bc56':'#40363245';
+   g.fillRect(x,y,w,h);
+   for(let n=0;n<13;n++){
+    g.fillStyle=n%2?'#fbe7bd20':'#55483218';
+    g.fillRect(x+n*w/13,y-3+r(463+n+j)*4,w/12,h+2+r(339+n)*3)
+   }
+  }
+  for(let j=0;j<158;j++){
+   const x=r(15160+j)*128,y=r(14310+j)*128;
+   g.fillStyle='#31221e72';g.fillRect(x,y,1.2,1.3);
+   g.fillStyle='#fff2ca89';g.fillRect(x+.4,y+1.2,1.5,.9)
+  }
   for(let j=0;j<[3,2,4][i];j++){
    const x=6+Math.floor(j*128/[3,2,4][i]);
    g.fillStyle='#37282138';g.fillRect(x,0,1.3,128);
@@ -224,6 +299,67 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   }
  }
  for(let i=0;i<3;i++)tex(26+i,g=>screed(g,i));
+ // Three bands of worn limestone coping share a single small repeating map.
+ // The last strip is the weathered vertical face under the coping.
+ tex(125,g=>{
+  let seed=4881;const rn=()=>hash(seed++);
+  const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+  for(let n=0;n<3;n++){
+   const y=30*n;
+   for(let j=0;j<5;j++){
+    const u=j*25.6,f=rn();
+    rect(u,y,26,30,n===0?'#ead6b0':n===1?'#cec2a9':'#c6af8a');
+    rect(u,y,25.6,30,f<.35?'#5c352338':f<.62?'#6a5a491a':'#fff8dd40');
+    rect(u,y,1.8,30,'#453729d9');rect(u+1.85,y,1.45,30,'#fff7ddaf');
+    rect(u+2,y,23,5,'#fff9e086');rect(u+1,y+23,25,7,'#705036bb');
+    for(let i=0;i<32;i++){
+     rect(u+rn()*23,y+rn()*25,1+rn()*3,2+rn()*5,i%2?'#48352439':'#fff8db60')
+    }
+    for(let i=0;i<n+1;i++)rect(u+rn()*22,y+(rn()<.5?0:22),1+rn()*3,8,'#513a2b77')
+   }
+  }
+  rect(0,90,128,38,'#a8947e');
+  for(let i=0;i<62;i++)rect(rn()*128,90,rn()*6,9+rn()*27,i%3?'#392c2334':'#fff5cd38');
+  rect(0,90,128,10,'#2820298f');rect(0,120,128,8,'#4e342d90')
+ });
+ // Warm stoneware paving on a minority of terraces.
+ tex(126,g=>{
+  const rng=i=>hash(i+20927);
+  g.fillStyle='#726050';g.fillRect(0,0,128,128);
+  for(let j=0;j<256;j++){
+   let x=(j%16)*8,y=(j>>4)*8;
+   g.fillStyle=['#bd9876','#c9a580','#d6b38d','#b5906e','#be9e81'][Math.floor(rng(j)*4.999)];
+   g.fillRect(x,y,7.36,7.36);
+   g.fillStyle='#fff5cb56';g.fillRect(x,y,7.36,.84)
+  }
+  for(let j=0;j<1100;j++){
+   g.fillStyle=j%3?'#34212127':'#ffedc541';
+   g.fillRect(rng(j+812)*128,rng(j+2024)*128,1+rng(j+162)*2,1+rng(j+208)*3)
+  }
+  for(let j=0;j<26;j++){
+   const x=rng(j+852)*128,y=rng(j+702)*128;
+   g.fillStyle='#5e503720';g.beginPath();g.ellipse(x,y,4+rng(j)*9,3+rng(j+2)*5,rng(j+31)*6.28,0,2*pi);g.fill()
+  }
+ });
+ // Cutout with a recessed metal drain, chipped mortar and a rust halo.
+ tex(127,g=>{
+  let seed=778;const rn=()=>hash(seed++);
+  for(let n=0;n<3;n++){
+   g.beginPath();
+   for(let i=0;i<34;i++){
+    const t=i*pi/17,r=53-8*n+rn()*13;
+    g.lineTo(64+r*cos(t),64+r*.9*sin(t))
+   }
+   g.closePath();g.fillStyle=['#82715f','#946143','#57463a'][n];g.fill()
+  }
+  g.fillStyle='#ceb190';g.fillRect(31,29,68,66);
+  g.fillStyle='#302a28';g.fillRect(34,34,60,61);
+  for(let i=0;i<4;i++){
+   g.fillStyle='#ad8865';g.fillRect(40+i*14,36,6,56);
+   g.fillStyle='#d9bf9f';g.fillRect(40+i*14,34,3,56)
+  }
+ });
+
 
  tex(29,g=>{
   for(let i=0;i<8;i++){
@@ -294,6 +430,42 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
  }
  // Physical ledges with a shaded underside, side returns and a pierced iron front.
  function loggia(x,y,z,u,v,nx,ny,w,d,pattern,pot=false,carved=false){
+  // Tile courses on the balcony slab, ironwork shadow and two varieties
+  // of overhanging planter. Bake once for use by both tile renderers.
+  if(!loggia.surfaces){
+   loggia.surfaces=true;
+   for(let variant=0;variant<2;variant++)tex(116+variant,g=>{
+    g.fillStyle=variant?'#806047':'#64534b';g.fillRect(0,0,128,128);
+    for(let i=0;i<5;i++)for(let j=0;j<2;j++){
+     g.fillStyle=(variant?['#c9936c','#c68e65','#c39170']:['#c3ab8b','#c0ab96','#d4b992'])[(i*7+j)%3];
+     g.fillRect(i*25.6+1,j*64+1,24.5,62)
+    }
+    const shade=g.createLinearGradient(0,0,0,128);
+    shade.addColorStop(0,'#2b1f26d6');shade.addColorStop(.33,'#28131d60');
+    shade.addColorStop(.7,'#3a1c1425');shade.addColorStop(1,'#291c22a9');
+    g.fillStyle=shade;g.fillRect(0,0,128,128);
+    g.strokeStyle='#32151f75';g.lineWidth=4;
+    for(let j=0;j<10;j++){g.beginPath();g.moveTo(j*16,98);g.lineTo(j*16-14,18);g.stroke()}
+   });
+   for(let variant=0;variant<2;variant++)tex(118+variant,g=>{
+    const dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,pi*2);g.fill()};
+    const flowers=variant?['#a62b51','#ea4a70','#ff9e92']:['#9b251b','#e93821','#ff7b37'];
+    const leaf=variant?['#223b29','#36512a','#4e722c','#909d42']:['#192e29','#285033','#416935','#778936'];
+    for(let i=0;i<7;i++){
+     const x=17+i*15,y=49+12*sin(i*8);
+     dot(x+3,y+11,16,'#19251e');
+     const spill=i%3===variant?4:1;
+     for(let j=0;j<spill;j++){
+      const h=y+11*j;
+      dot(x-2,h,14-j,leaf[1]);dot(x+4,h-1,8,leaf[2]);dot(x-3,h-5,5,leaf[3])
+     }
+    }
+    for(let i=0;i<5;i++){
+     const x=20+i*21,y=22+hash(i+938+variant)*44;
+     dot(x+2,y+5,10,flowers[0]);dot(x,y,9,flowers[1]);dot(x-2,y-2,4,flowers[2])
+    }
+   })
+  }
   // Compress the projection of the slab so doors one storey down stay readable.
   d*=.16+.38*ny;
   const at=(a,b,h)=>[x+a*u+nx*b,y+a*v+ny*b,z+h],L=-w/2,H=w/2;
@@ -301,7 +473,8 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   const cap=carved?C(0xd3ad7b):C(0xc0ad95),metal=C(0x201e24),board=C(0xc3a17b);
   strip(.025,.025,-.18-d*.77,-.15,C(0x594237));
   strip(d+.06,d+.06,-.21,0,C(0x725440));strip(d+.065,d+.065,-.11,-.03,board);
-  strip(-.035,d+.065,0,0,cap);strip(0,d*.46,.008,.01,C(0x806850));
+  strip(-.035,d+.065,0,0,cap);
+  patch(at(L,0,.013),at(H,0,.013),at(H,d+.01,.013),at(L,d+.01,.013),white,116+(pattern&1),128*Math.max(1,Math.round(w/1.76)));
   for(const a of [L,H]){
    quad(at(a,0,-.21),at(a,d+.06,-.21),at(a,d+.06,0),at(a,0,0),board);
    patch(at(a,.03,1),at(a,d,1),at(a,d,.025),at(a,.03,.025),white,128+95+pattern,64);
@@ -310,31 +483,41 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   patch(at(L,d,1),at(H,d,1),at(H,d,.025),at(L,d,.025),white,128+95+pattern,128*Math.max(1,Math.round(w/1.9)));
   strip(d-.047,d+.055,1,1,metal);strip(d+.045,d+.045,.9,1,metal);
   strip(d+.09,d+.09,-.04,.018,C(0xe9d6ad));
+  strip(d-.032,d-.003,1.006,1.006,C(0x716359));
   if(carved)for(const a of [L+.27,0,H-.27]){
    const A=at(a-.11,.015,-.81),B=at(a+.11,.015,-.81),E=at(a+.155,d*.91,-.16),F=at(a-.155,d*.91,-.16);
    quad(A,B,E,F,C(0xc69764));tri(A,F,at(a-.13,.015,-.16),C(0x824831));tri(B,E,at(a+.13,.015,-.16),C(0x845d43))
   }
-  if(pot&&w>2.3){
-   // Terracotta trough, trailing geraniums and their shadow on the slab.
-   const k=pattern%2?H-.49:L+.49;
-   quad(at(k-.35,d-.14,.54),at(k+.35,d-.14,.54),at(k+.40,d+.055,.87),at(k-.4,d+.055,.87),C(0xbc5f39));
-   for(let j=0;j<5;j++){
-    const a=k-.32+j*.16,b=d+.13+sin(7*j)*.084;
-    const [x,y]=at(a,b,0);
-    prism(x,y,z+.64+(j%3)*.06,.115,.41,6,C(j%2?0x557033:0x344c31),.176);
-    if(!(j%2))prism(x,y+.03,z+1.12,.081,.082,5,C(j?0xd84747:0xf8b597))
+  const seed=Math.floor(x*103+y*257+z*193),roll=hash(seed+953);
+  if(pot&&w>1.3){
+   // A narrow ceramic trough and a hanging crown. Sloping the leaf patch
+   // over the railing makes its depth visible from the fixed game camera.
+   const width=Math.min(w*.53,.92+hash(seed)*.29),k=(pattern%2?1:-1)*(H-width*.5-.16);
+   const a=k-width*.5,b=k+width*.5;
+   quad(at(a-.12,d-.32,.024),at(b+.15,d-.32,.024),at(b+.15,d,.026),at(a-.12,d,.026),C(0x5c4836));
+   quad(at(a+.05,d+.16,.52),at(b-.05,d+.16,.52),at(b,d+.25,.92),at(a,d+.25,.92),C(0x95432a));
+   quad(at(a-.03,d+.26,.85),at(b+.03,d+.26,.85),at(b+.03,d+.26,.97),at(a-.03,d+.26,.97),C(0xe48149));
+   quad(at(a,d-.07,.94),at(b,d-.07,.94),at(b,d+.24,.94),at(a,d+.24,.94),C(0x522d22));
+   patch(at(a-.06,d-.13,1.34),at(b+.06,d-.13,1.34),at(b+.06,d+.49,.36),at(a-.06,d+.49,.36),white,246+(seed&1))
+  }else if(!carved&&roll<.103&&ny>.54&&w>=1.8){
+   // Sun-bleached striped linen hanging over the handrail.
+   const shift=(hash(seed+731)-.5)*(w-1.42),a=shift-.55,b=shift+.34;
+   const fabric=[0x6399a2,0xf8e2c6,0xc45c44,0x597c98][seed&3],color=C(fabric);
+   const hem=(p,q,high,low,c)=>quad(at(p,d+.066,high),at(q,d+.066,high),at(q,d+.14,low),at(p,d+.14,low),c);
+   quad(at(a,d-.15,1.03),at(b,d-.15,1.03),at(b,d+.067,1.03),at(a,d+.067,1.03),tone(color,1.09));
+   hem(a,b,1.03,-.06,tone(color,.87));
+   for(const t of [.09,.52,.725]){
+    const f=a+(b-a)*t;
+    hem(f,f+.078,1.04,-.05,C(0xffedcd))
    }
-  }
-  if(pot){
-   const [a,b]=at((pattern%2?H-.3:L+.3),Math.max(d-.105,.1),0);
-   prism(a,b,z+.71,.13,.29,6,C(0xa34b2c),.2);prism(a,b,z+.98,.225,.24,7,C(0x476634),.18);
-   prism(a-.09,b+.05,z+1.23,.119,.07,5,pattern%2?C(0xf8d486):C(0xe2473c))
+   for(const f of [a+.09,b-.09])quad(at(f,d-.062,1.058),at(f+.05,d-.062,1.058),at(f+.05,d+.05,1.058),at(f,d+.05,1.058),C(0xeeae4c))
   }
  }
  function cornice(base,u,v,nx,ny,L,z,amount){
   const p=(a,d,h)=>[base[0]+u*a+nx*d,base[1]+v*a+ny*d,z+h];
   quad(p(0,0,.03),p(L,0,.03),p(L,amount,.03),p(0,amount,.03),C(0xffe6b5));
-  quad(p(0,amount,.03),p(L,amount,.03),p(L,amount,-.17),p(0,amount,-.17),C(0x846448))
+  quad(p(0,amount,.03),p(L,amount,.03),p(L,amount,-.17),p(0,amount,-.17),C(0x846448));
+  quad(p(0,.026,-.16),p(L,.026,-.16),p(L,.026,-.36),p(0,.026,-.36),C(0x50372e))
  }
  // Split each roof triangle along its actual ridges. A pent roof has only one
  // plane, and the two short sides of a hip roof run across the main slope.
@@ -651,7 +834,7 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   const p=q.p,r=q.rahmen,a=q.r??q.a,k=q.roofIndex,c=cos(a),s=sin(a),xm=r.cx,ym=r.cy;
   const {kind,levels,paint:style}=q.home;
   const zid=(q.baseZ-300)*amp;
-  const special=q.t===undefined,terrace=q.t===2,m=terrace?21+Math.floor(hash(322+k)*7.999):q.t===1?20:16+k%4;
+  const special=q.t===undefined,terrace=q.t===2,m=terrace?(hash(k+425)<.14?126:21+Math.floor(hash(322+k)*7.999)):q.t===1?20:16+k%4;
   const half=Math.max(.08,(r.y1-r.y0)/2),mid=r.y0+half,halfX=Math.max(.08,(r.x1-r.x0)/2),midX=r.x0+halfX;
   const pent=!terrace&&q.f===1,hip=!terrace&&q.f===2;
   const top=terrace?0:Math.min(special?3.5:pent?1.95:1.75,Math.min(hip?halfX:half,half)*(pent?.56:.35));
@@ -660,10 +843,11 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   const z=Math.max(zid+q.eave-q.baseZ,Math.max(...heights)+2.25),lowest=Math.min(...heights)-1.4;
   if(kind==='poste')return ufficio(q,z);
   const ridge=Math.max(.045,Math.min(halfX,half));
+  const offU=terrace?hash(k+531)*128:0,offV=terrace?hash(k+737)*128:0;
   function roof(x,y){
    const u=(x-xm)*c+(y-ym)*s-midX,w=(y-ym)*c-(x-xm)*s-mid;
    const lift=terrace?0:pent?.5-w*q.s/(2*half):hip?Math.min(half-Math.abs(w),halfX-Math.abs(u))/ridge:1-Math.abs(w)/half;
-   return [x,y,z+top*clamp(lift,0,1),u*16.8,(terrace||pent?w:Math.abs(w))*16.5,w,u]
+   return [x,y,z+top*clamp(lift,0,1),u*16.8+offU,(terrace||pent?w:Math.abs(w))*16.5+offV,w,u]
   }
   for(let i=0;i<p.length;i+=2)xy.push(roof(p[i],p[i+1]));
   const light=(side)=>tone(white,clamp(.99+side+(hash(700+k)-.48)*.29,.62,1.32));
@@ -703,6 +887,7 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
     }
    }
   });
+  let drain=false;
   const entrances=arches.get(q.blockId);
   for(let i=0;i<xy.length;i++){
    const P=xy[i],Q=xy[(i+1)%xy.length],dx=Q[0]-P[0],dy=Q[1]-P[1],l=hyp(dx,dy);
@@ -721,9 +906,36 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
     const x=A[0],y=A[1],X=B[0],Y=B[1];
     if(top>.01)quad(A,B,[X,Y,z],[x,y,z],tone(C([0xe5bd8d,0xc9885f,0xc5997b,0xe6cc9e][k%4]),illumination));
     const ledge=terrace?.62:.10,band=terrace?.205:.12;
-    quad([x,y,A[2]+ledge],[X,Y,B[2]+ledge],[X,Y,B[2]-.16],[x,y,A[2]-.16],tone(C(0x684638),illumination));
-    quad([x,y,A[2]+ledge],[X,Y,B[2]+ledge],[X-nx*band,Y-ny*band,B[2]+ledge],[x-nx*band,y-ny*band,A[2]+ledge],cap);
-    if(terrace)quad([x-nx*band,y-ny*band,A[2]+ledge],[X-nx*band,Y-ny*band,B[2]+ledge],[X-nx*band,Y-ny*band,B[2]],[x-nx*band,y-ny*band,A[2]],tone(C(0x897163),illumination));
+    if(terrace){
+     // The same mesh carries the coping joints and the drip edge. The
+     // recessed side is in shade, with a short shadow facing south-east.
+     const y0=30*Math.floor(hash(k+127)*2.999);
+     const start=hash(271+i*17+k)*128,end=start+l*(26+hash(k+209)*12);
+     const corner=(x,y,h,d,t,w)=>[x-nx*d,y-ny*d,h,t,w];
+     const strip=(h,d,v,H,D,V,col)=>quad(corner(x,y,h,d,start,v),corner(X,Y,h,d,end,v),
+      corner(X,Y,H,D,end,V),corner(x,y,H,D,start,V),col,125);
+     strip(z+ledge,0,91,z-.16,0,126,tone(white,illumination*.86));
+     strip(z+ledge,0,y0+1,z+ledge,band,y0+28,tone(white,.95+hash(k+551)*.13));
+     strip(z+ledge,band,91,z,band,126,tone(white,1.51-illumination*.74));
+     const reach=.08+Math.max(0,-nx*.31-ny*.39);
+     if(l>1.3&&half>.97&&halfX>.97){
+      const U=u*(band+reach),V=v*(band+reach),D=band+reach;
+      const at=(x,y,d)=>[x-nx*d,y-ny*d,z+.006];
+      if(inside((x+X)*.5-nx*D,(y+Y)*.5-ny*D,p)&&inside(x+U-nx*D,y+V-ny*D,p)&&inside(X-U-nx*D,Y-V-ny*D,p))
+       quad(at(x+u*band,y+v*band,band),at(X-u*band,Y-v*band,band),at(X-U,Y-V,D),at(x+U,y+V,D),C(0x41332d),-2)
+     }
+     if(!drain&&l>3&&half>1.65&&halfX>1.55&&hash(k+4349)<.69&&!sceneIds.has(q.blockId*100+q.j)){
+      const offset=1.35+(l-2.7)*hash(k+441);
+      const spot=(t,d)=>[x+u*(offset+t)-nx*d,y+v*(offset+t)-ny*d,z+.012];
+      const corners=[spot(-.34,.23),spot(.34,.23),spot(.34,.91),spot(-.34,.91)];
+      if(corners.every(pt=>inside(pt[0],pt[1],p))){
+       patch(...corners,white,255,127,127);drain=true
+      }
+     }
+    }else{
+     quad([x,y,A[2]+ledge],[X,Y,B[2]+ledge],[X,Y,B[2]-.16],[x,y,A[2]-.16],tone(C(0x684638),illumination));
+     quad([x,y,A[2]+ledge],[X,Y,B[2]+ledge],[X-nx*band,Y-ny*band,B[2]+ledge],[x-nx*band,y-ny*band,A[2]+ledge],cap)
+    }
    }
    // The north face is behind its own roof in the fixed projection.
    if(ny<=.008)continue;
@@ -831,11 +1043,29 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
    if(terrace&&!sceneIds.has(q.blockId*100+q.j)){
     if(rnd>=.36&&rnd<.62&&half>2.7&&halfX>2.6){
      const x=xm+.35*c*halfX,y=ym+.35*s*halfX;
-     box(x+.46,y+.59,z+.015,2.52,2.24,.025,C(0x6a594e),a);
-     box(x,y,z,2.3,1.96,2.08,C(0xc9ae8a),a);box(x,y,z+2.08,2.52,2.14,.16,C(0xe4cfad),a);
-     box(x,y,z+2.24,2.34,1.96,.02,C(0x998474),a);
-     box(x+.07*c,y+.07*s,z+2.28,1.22,.81,.065,C(0x544d46),a);
-     for(const i of [-.42,-.19,.04,.27,.5])box(x+i*c,y+i*s,z+2.35,.17,.72,.045,C(0x89857b),a)
+     const local=(u,v,h)=>[x+c*u-s*v,y+s*u+c*v,z+h];
+     const pane=(u,v,w,d,h,col)=>quad(local(u,v,h),local(u+w,v,h),local(u+w,v+d,h),local(u,v+d,h),C(col));
+     if([[-1.28,-1.1],[1.28,-1.1],[1.28,1.1],[-1.28,1.1]].every(([u,v])=>inside(x+c*u-s*v,y+s*u+c*v,p))){
+      // Skylights use a single inset slab and painted lapped panes. This
+      // replaces the five separate box meshes on the old access hatch.
+      const offset=(u,v)=>[x+c*u-s*v+.46,y+s*u+c*v+.59,z+.025];
+      const cast=[offset(-1.26,-1.12),offset(1.26,-1.12),offset(1.26,1.12),offset(-1.26,1.12)];
+      if(cast.every(pt=>inside(pt[0],pt[1],p)))quad(...cast,C(0x30222b),-2);
+      box(x,y,z,2.3,1.96,2.08,C(0xc9ae8a),a);box(x,y,z+2.08,2.52,2.14,.16,C(0xe4cfad),a);
+      patch(local(-1.17,-.98,2.26),local(1.17,-.98,2.26),local(1.17,.98,2.26),local(-1.17,.98,2.26),tone(white,.88),26+k%3,48,41);
+      pane(-.57,-.39,1.52,1.04,2.267,0x5c4c41);
+      box(x,y,z+2.27,1.45,.95,.15,C(0x4c433b),a);
+      pane(-.68,-.44,1.36,.87,2.427,0xe3c8a9);
+      const glass=hash(k+366)>.35;
+      pane(-.63,-.39,1.26,.77,2.44,glass?0x253c45:0x49382c);
+      for(let j=0;j<5;j++){
+       const u=-.6+j*.25;
+       pane(u,-.35,.20,.69,2.45,glass?[0x668694,0x526d7d,0x415767][j%3]:0x8c8272);
+       pane(u,-.35,.2,.08,2.46,glass?0xaac7d3:0xc2b09c)
+      }
+      if(glass)quad(local(-.56,.32,2.47),local(-.35,.32,2.47),local(.32,-.35,2.47),local(.11,-.35,2.47),C(0xe9faff),-2);
+      pane(-.66,-.045,1.32,.06,2.485,0x312d29)
+     }
     }
     if(rnd>=.36&&hash(k+440)<.37){
      const x=xm+halfX*.52*c,y=ym+halfX*.52*s;
@@ -1094,6 +1324,56 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
  }
  for(const t of roads)if(!t.d&&driveable.has(t.c))fittings(t,roadWidth(t));
  for(const t of roads)if(!t.d&&(driveable.has(t.c)||t.c==='footway'))slopeFurniture(t,roadWidth(t));
+ // Inlaid street paint and stone nosings follow the road at its true
+ // azimuth. Preserve the cadence around bends and across tile boundaries.
+ function streetLines(t,step){
+  const gap=step?.46:5.5,len=step?.076:2.5,w=step?roadWidth(t)-.085:.067;
+  let progress=0;
+  for(let i=2;i<t.p.length;i+=2){
+   const x=t.p[i-2],y=t.p[i-1],dx=t.p[i]-x,dy=t.p[i+1]-y,L=hyp(dx,dy);
+   if(L<.001)continue;
+   const u=dx/L,v=dy/L;
+   for(let j=-(progress%gap);j<L;j+=gap){
+    const l=Math.max(0,j),r=Math.min(j+len,L),mid=(l+r)/2;
+    if(r-l<.005)continue;
+    const a=x+mid*u,b=y+mid*v;
+    if(roadSide(a,b)<15||occupiedAt(a,b))continue;
+    const h=planY(a,b),shade=.82+.17*hash(31*a+97*b);
+    const paint=(start,end,color)=>{
+     const p=(s,d)=>ground(x+u*s-v*d,y+v*s+u*d,.075);
+     const strip=[p(start,-w),p(end,-w),p(end,w),p(start,w),color];
+     add(a-1.6,a+1.6,h-1.6,h+1.6,{strip})
+    };
+    if(step){
+     const c=(l+r)/2,uphill=Z(x+u*L,y+v*L)>Z(x,y);
+     paint(l,c,uphill?ink:sand);paint(c,r,uphill?sand:ink)
+    }else paint(l,r,tone(C(0xffedcf),shade))
+   }
+   progress+=L
+  }
+ }
+ for(const t of roads)if(!t.d&&['steps','secondary','tertiary'].includes(t.c))streetLines(t,t.c==='steps');
+ // Local limestone, worn corners and joints. Stable world seeds keep the
+ // texture and the small changes in tone consistent as the camera moves.
+ for(let k=0;k<3;k++)tex(11+k,g=>{
+  let seed=54786+507*k;
+  const rnd=()=>hash(seed++);
+  g.fillStyle=['#c2af97','#cbb9a1','#bfa991'][k];g.fillRect(0,0,128,128);
+  for(let i=0;i<560;i++){
+   const r=rnd()*rnd()*6+.6;
+   g.fillStyle=rnd()>.45?'#79503432':'#fff4d73e';g.fillRect(128*rnd(),128*rnd(),r,r*(.5+rnd()))
+  }
+  g.fillStyle='#59483891';g.fillRect(0,0,128,4);g.fillRect(0,124,128,4);
+  g.fillStyle='#fff4d681';g.fillRect(2,5,124,3);
+  for(let j=0;j<20;j++){
+   g.fillStyle=rnd()>.32?'#65493460':'#fff0bd66';
+   g.fillRect(125*rnd(),rnd()>.5?0:121,2+rnd()*14,rnd()*9)
+  }
+  if(k===1){
+   g.strokeStyle='#65473988';g.lineWidth=1.6;g.beginPath();g.moveTo(98,0);
+   g.lineTo(91,16);g.lineTo(95,25);g.lineTo(80,40);g.stroke()
+  }
+ });
  function stairs(a){
   const inset=(A,B,k)=>A.map((t,i)=>t+k*(B[i]-t));
   const [p,q,r,t]=a;
@@ -1101,8 +1381,10 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   const a1=[p[0],p[1],Math.max(p[2],q[2]-.03)],d1=[t[0],t[1],Math.max(t[2],r[2]-.03)];
   quad(p,t,d1,a1,C(0x543a30));
   const m=inset(a1,q,.13),n=inset(d1,r,.13),e=inset(q,a1,.13),f=inset(r,d1,.13);
-  quad(a1,m,n,d1,C(0x775745));quad(m,e,f,n,C(0xcbb493));
-  quad(e,q,r,f,C(0xffebbe))
+  const seed=Math.floor(371*p[0]+853*p[1]),mottle=.88+.16*hash(seed+49);
+  quad(a1,m,n,d1,tone(C(0x876f5f),mottle));
+  patch(m,e,f,n,tone(white,mottle),11+Math.min(2,Math.floor(hash(seed)*3)),126,126);
+  quad(e,q,r,f,tone(C(0xfde5bf),mottle))
  }
  let ox,oy,vw,vh,n,pad,side,scale,frame,rgb,tiles=new Map(),maxTiles,last=0;
  function project(x,y,alt=0){
@@ -1115,7 +1397,9 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
   return y
  }
  function prepare(dpr){
-  const res=clamp(Math.round(Math.min(vw,vh)*dpr/28),15,25);
+  // Bake at the new close-up density even at speed. A constant scale
+  // avoids throwing away the cache on every throttle or camera change.
+  const res=clamp(Math.round(Math.min(vw,vh)*dpr*2.07/48),16,fast?30:26);
   const required=(Math.ceil(vw/kam.z/span)+2)*(Math.ceil(vh/kam.z/span)+2);
   if(scale!==res){
    tiles.clear();scale=res;n=span*scale;pending=null;pad=Math.ceil(.3*scale)+2;side=n+pad*2;
@@ -1190,6 +1474,7 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
    previous=line;
    if(++rows%3===0){flush();yield}
   }
+  for(const o of objs)if(o.strip)quad(...o.strip,-2);
   for(const o of objs)if(o.pts)stairs(o.pts);else if(o.iron)iron(o.iron);
   flush();
   if(walls){
@@ -1364,7 +1649,7 @@ window.SR3D=function({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pa
     pending={key:key(ii,jj),work:tileWork(ii,jj)};
    if(pending)progress(begin+(best<span*.28?6.6:4.7))
   }
-  spiel.view3D={fast,yaw:-pi/2,tilt:Math.atan(1/shear),triangles:total,ms:performance.now()-begin,w:W,h:H,tiles:tiles.size,requested,baked:last,cache:occupied,clearance};
+  spiel.view3D={fast,yaw:-pi/2,tilt:Math.atan(1/shear),triangles:total,ms:performance.now()-begin,w:W,h:H,texelsPerMetre:scale,tiles:tiles.size,requested,baked:last,cache:occupied,clearance};
   return {ox,oy,z,under:!!portal}
  }
  function reset(){count=0;pending=null;clearance=0}

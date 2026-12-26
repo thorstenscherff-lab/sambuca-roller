@@ -322,3 +322,13 @@ body:has(#stop:not([hidden])) #stickhinweis,body:has(#raceBar:not([hidden])) #st
 #aufheulen.cooling:not(.an){background:#344452;color:#f3dec7;--fuel:#65e8c1}
 #aufheulen.boost{box-shadow:0 3px #081b24,0 0 16px #f37017;background:#eb481e}
 @media(max-height:480px){#aufheulen.boost:after,#aufheulen.cooling:after{bottom:50%;left:calc(100% + 10px);transform:translateY(50%)}}
+
+/* Workshop receipt and the same setup on pause. */
+#card .tuning{border-inline-start:3px solid #85e7c7;padding:7px 10px;background:#08222e;border-radius:4px 11px 11px 4px;font-size:14px;font-variant-numeric:tabular-nums}
+#card .tuning div:first-child{display:flex;flex-wrap:wrap;gap:2px 12px;margin-bottom:3px}
+#card .tuning span,#card .tuning b{white-space:nowrap}
+#card .tuning div:last-child b{color:#8ce8ce}
+#card .workshopBalance{font-size:14px;margin-bottom:6px}
+#card .upgrade{padding:10px 12px}
+#card .upgrade small{line-height:1.28;margin-top:3px}
+#card .upgrade:disabled{opacity:.79;background:#18383f}

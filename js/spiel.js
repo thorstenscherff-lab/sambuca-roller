@@ -1,4 +1,4 @@
-/* Sambuca Roller, Version 7.12. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Version 7.13. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
@@ -7,7 +7,7 @@ const tr=window.SR.t;
 const optionsQuery=Scores.enabled?'':location.search;
 [tr('Himmelblau','Sky blue','Azzurro'),tr('Rot','Red','Rosso'),tr('Mint','Mint','Menta'),tr('Anthrazit','Charcoal','Antracite')].forEach((label,i)=>S1.colors[i][0]=label);
 const T0 = performance.now();
-const VERSION = 'v7.12';
+const VERSION = 'v7.13';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -988,20 +988,91 @@ function zeichneParker(o) { zeichneAuto({ x: o.x, y: o.y, kurs: o.k, farbe: o.fa
 // Größe bewusst überhöht (Schulterbreite 1,8 m statt ca. 0,5 m, Kopf 0,75 m); Fußabdruck 1,05 m Radius, Mindestabstand der Mittelpunkte 2,7 m (baue_v61.py).
 const MENSCH_MASS = 1.5; // Überhöhung gegenüber den Zeichenmaßen unten: Schultern 1,8 m, Kopf 0,75 m, Fußabdruck 1,05 m Radius
 const MENSCH_FARBEN = ['#d9534f', '#3a7bd5', '#f0c419', '#5cb85c', '#e67e22', '#ecf0f1'], MENSCH_HAAR = ['#3a2a20', '#1c1c1c', '#c9c9c9', '#8a4b2a', '#d8b25a', '#3a2a20'], MENSCH_HAUT = ['#e0b08a', '#c68c63', '#e8c3a0', '#a86f4a', '#d9a47c', '#f0cfb0'];
-function zeichneMensch(m) {
-  const c = ctx, px = 1 / kam.z, lw = Math.max(.07, 1.6 * px) / MENSCH_MASS; c.save(); c.translate(m.x, m.y); c.scale(MENSCH_MASS, MENSCH_MASS);
-  // Schlagschatten: länglich nach unten rechts (Weltrichtung), unabhängig von der Blickrichtung der Figur
-  c.fillStyle = 'rgba(14,10,8,.42)'; c.beginPath(); c.ellipse(.62, .82, .34, 1.15, -.64, 0, 7); c.fill();
-  c.fillStyle = 'rgba(14,10,8,.5)'; c.beginPath(); c.ellipse(.1, .12, .72, .5, 0, 0, 7); c.fill();
-  c.rotate(m.k); const kl = MENSCH_FARBEN[m.f % 6], hr = MENSCH_HAAR[m.f % 6], ht = MENSCH_HAUT[m.f % 6]; c.lineJoin = 'round'; c.strokeStyle = '#1a1410'; c.lineWidth = lw;
-  for (const sg of [-1, 1]) { // Arme (Ärmel) und Hände
-    c.fillStyle = kl; c.beginPath(); c.ellipse(.08, sg * .6, .34, .14, sg * .12, 0, 7); c.fill(); c.stroke();
-    c.fillStyle = ht; c.beginPath(); c.arc(.38, sg * .62, .11, 0, 7); c.fill(); c.lineWidth = lw * .7; c.stroke(); c.lineWidth = lw; }
-  c.fillStyle = kl; c.beginPath(); c.ellipse(0, 0, .26, .52, 0, 0, 7); c.fill(); c.stroke();      // Schultern und Rumpf
-  c.fillStyle = 'rgba(255,255,255,.28)'; c.beginPath(); c.ellipse(-.04, -.12, .12, .26, 0, 0, 7); c.fill();
-  c.fillStyle = ht; c.beginPath(); c.arc(.04, 0, .25, 0, 7); c.fill(); c.stroke();                // Kopf
-  c.fillStyle = hr; c.beginPath(); c.arc(-.02, 0, .23, Math.PI * .5, Math.PI * 1.5); c.fill();    // Haare (hinten)
-  c.restore();
+function zeichneMensch(m,guest=-1,wave=0,look=0) {
+  // People and terrace guests share the same silhouettes. Only the hands of
+  // guests move separately. Reuse 6 street and up to 12 seated portraits.
+  const table=guest>=0,i=table?guest%12:m.f%6,k=table?6+i:i;
+  const set=zeichneMensch.cache??(zeichneMensch.cache=[]);
+  if(!set[k]){
+    const g=buf(90,114),edge='#211925',skin=table?['#ffc992','#c98256','#e99861'][i%3]:MENSCH_HAUT[i];
+    const hair=table?['#50332a','#251b26','#ead9ba','#ad512d'][i%4]:MENSCH_HAAR[i];
+    const fabric=table?['#1b787d','#f86e41','#fff0bc','#eaba26','#3f5691','#dd4762'][i%6]:MENSCH_FARBEN[i];
+    g.translate(45,57);g.scale(68,68);g.lineCap=g.lineJoin='round';
+    function oval(x,y,w,h,a,c,outline=0){
+      g.beginPath();g.ellipse(x,y,w,h,a,0,Math.PI*2);g.fillStyle=c;g.fill();
+      if(outline){g.strokeStyle=edge;g.lineWidth=outline;g.stroke()}
+    }
+    function line(x,y,u,v,c,w){
+      g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.strokeStyle=c;g.lineWidth=w;g.stroke()
+    }
+    const hat=i%6===4,bun=i%6===0||i%6===3;
+    // Two shoes and a shirt folded into a narrow neckline.
+    for(const j of [-1,1]){
+      const stride=table?.26:.14+(i%2?.13:-.13)*j;
+      oval(stride,j*.21,.19,.102,-j*.12,'#30232a',.038);
+      line(stride+.06,j*.18,stride+.06,j*.23,'#faf0d2',.045)
+    }
+    oval(-.07,0,.255,.51,0,'#383342',.057);
+    oval(-.015,0,.28,.53,0,fabric,.052);
+    oval(-.176,0,.095,.395,0,'#38152e53');
+    for(const j of [-1,1]){
+      const v=.51*j,w=.57*j,u=table?.12:.30+(i%2?.095:-.095)*j;
+      line(-.061,v,u,w,edge,.312);
+      line(-.061,v,u,w,skin,.209);
+      line(-.063,v,.098,w,fabric,.264);
+      line(-.11,v,.062,w,'#fff0bd81',.056);
+      line(.112,.48*j,.155,.639*j,'#4e213354',.048);
+      if(!table){
+        oval(u+.023,w,.101,.083,.05,skin,.042);
+        line(u+.063,w-.04,u+.093,w-.014,'#ffe0b0',.021)
+      }
+      line(-.03,.22*j,.106,.424*j,'#fff1c58c',.06)
+    }
+    if(!table&&(i===1||i===5)){
+      line(-.22,-.37,.124,.417,'#40302a',.071);
+      oval(-.18,.38,.153,.207,-.25,'#85452e',.035);
+      line(-.14,.258,-.204,.48,'#d6994f',.045)
+    }
+    // Hair, partings and headwear seen from above.
+    oval(0,.039,.30,.275,0,'#170f226e');
+    oval(.081,0,.243,.228,0,skin,.048);
+    oval(.31,0,.052,.045,0,skin);
+    if(i%3===1){
+      line(.248,-.17,.251,.17,edge,.046);
+      for(const j of [-1,1]) oval(.26,j*.102,.051,.081,0,'#1b2731')
+    }
+    if(hat){
+      oval(.2,0,.176,.273,0,'#ddba79',.04);
+      oval(.029,0,.264,.296,0,'#f3d9a1',.046);
+      oval(.016,0,.212,.232,0,'#613727');
+      oval(.011,0,.181,.198,0,'#ffdea3');
+      oval(.025,-.03,.136,.105,0,'#d39955')
+    }else{
+      oval(-.01,0,.226,.237,0,hair,.036);
+      if(i%6===2)oval(.067,-.01,.176,.151,0,skin);
+      else {
+        for(let j=0;j<3;j++)oval(.064+(j===1?.061:0),-.14+j*.13,.103,.101,.3,hair);
+        oval(.046,-.093,.13,.048,-.415,'#fff4c444');
+        oval(-.033,.132,.14,.044,.32,'#160d2068')
+      }
+      if(bun){
+        oval(-.217,.035,.126,.136,0,hair,.04);
+        oval(-.228,-.013,.061,.041,0,'#fff0b245')
+      }
+    }
+    set[k]=g.canvas
+  }
+  ctx.save();
+  if(table){
+    ctx.translate(.045*wave,0);ctx.rotate(look);ctx.scale(.573,.573)
+  }else{
+    ctx.translate(m.x,m.y);ctx.scale(MENSCH_MASS,MENSCH_MASS);
+    ctx.fillStyle='#160f2261';ctx.beginPath();
+    ctx.ellipse(.62,.82,.343,1.08,-.64,0,7);ctx.moveTo(1.408,1.5);ctx.ellipse(1.16,1.5,.248,.251,0,0,7);ctx.fill();
+    ctx.fillStyle='#140d2299';ctx.beginPath();ctx.ellipse(.08,.095,.575,.49,0,0,7);ctx.fill();
+    ctx.rotate(m.k)
+  }
+  ctx.drawImage(set[k],-.66,-.84,1.32,1.68);ctx.restore()
 }
 
 // ---------- Roller ----------
@@ -1393,9 +1464,11 @@ function physik(dt) {
   // Hangabtrieb und Ausrollen, identisch am Stick und an der Tastatur.
   R.brakeGlow=initialSpeed>.6&&initialSpeed-vf>3.5*dt ? .1 : Math.max(0,(R.brakeGlow||0)-dt);
   R.braking=vf>0&&R.brakeGlow>0;
-  const roll=R.slope<0&&!stickActive&&!k.has('up')?5:9.2;
+  // Unter Last bleibt am Hang mehr Drehmoment. Freilauf, Bremsen
+  // und Gefälle behalten den bisherigen Hangabtrieb.
+  const roll=R.slope>0&&forward&&R.aufStrasse?4.6:R.slope<0&&!stickActive&&!k.has('up')?5:9.2;
   vf-=roll*R.slope*Math.min(1,Math.abs(vf))*dt;
-  if(vf>vmax)vf-=Math.min(vf-vmax,(2.3+Math.max(0,R.slope)*9)*dt);
+  if(vf>vmax)vf-=Math.min(vf-vmax,(2.3+Math.max(0,R.slope)*4.6)*dt);
   vf -= vf * (R.aufStrasse ? 0.12 : 0.9) * dt + Math.sign(vf) * Math.min(Math.abs(vf), (R.aufStrasse ? 0.35 : 1.2) * dt);
   R.kurs += vf * Math.tan(R.delta) / RADSTAND * dt;  // Einspurmodell: Drehung um das Hinterrad
   vl -= vl * Math.min(1, 9 * dt);                  // Seitenhaftung, leichtes Driften
@@ -1746,10 +1819,11 @@ function groesse() {
   dpr = Math.min(window.devicePixelRatio || 1, OPT ? 1.7 : 2); vw = window.innerWidth; vh = window.innerHeight;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
   const basis = Math.min(vw, vh) / KAMERA_SICHT_M;
-  const neu = Math.min(22, Math.max(16, Math.round(basis * dpr * 1.48))); // V6: ohne 1,1-Aufschlag, dpr höchstens 2
+  const neu = Math.min(27, Math.max(17, Math.round(basis * dpr * 1.84)));
   if (neu !== kachelSkala) { kachelSkala = neu; kacheln.clear(); }
 }
-const ZOOM=Object.freeze({stand:1.8,vmax:1.4});
+// 15 % näher über die gesamte Kurve. Der Fokus nutzt denselben Standwert.
+const ZOOM=Object.freeze({stand:2.07,vmax:1.61});
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function zoomBasis(){return Math.min(vw,vh)/KAMERA_SICHT_M}
 function pursuit(dt){
@@ -2219,30 +2293,67 @@ function pattern(g,mat,s){
  let col={grass:'#9fa350',asphalt:'#363940',cobblestone:'#948470',paving_stones:'#857f74',walk:'#c4ad90',concrete:'#a39d93',grain:'#858272',dirt:'#bd975c'}[mat];
  c.fillStyle=col;c.fillRect(0,0,N,N);
  if(['paving_stones','walk','cobblestone','sett'].includes(mat)){
-  let walk=mat==='walk',w=mat==='cobblestone'?8:walk?16:12.8,h=mat==='cobblestone'?6.4:walk?10.6666667:8;
-  c.fillStyle=walk?'#79624a':'#463d38';c.fillRect(0,0,N,N);
-  for(let j=0;j<Math.round(N/h);j++)for(let a=-1;a<N/w;a++){
-   let x=a*w+(j%2)*w/2,y=j*h,L=.2+.55*random(),m=random();
-   let C=walk?['#b69c7b','#c1a984','#ccb38f','#b79b74','#cbb799']:mat==='cobblestone'?['#847363','#a8977f','#b4a07d','#9d947b','#85796c']:['#7c7568','#857e76','#9b8e79','#898076','#77716b'];
-   c.fillStyle=C[Math.floor(random()*5)];
-   c.beginPath();c.moveTo(x+L,y+.25);c.lineTo(x+w-1,y+.33);c.lineTo(x+w-.33,y+1);c.lineTo(x+w-.3,y+h-.76);
-   c.lineTo(x+w-1.05,y+h-.42);c.lineTo(x+.72,y+h-.4);c.lineTo(x+.3,y+h-1);c.lineTo(x+.31,y+1);c.fill();
-   c.fillStyle='#fff7c567';c.fillRect(x+1.1,y+.52,w-2.1,.76);c.fillStyle='#fff1ba41';c.fillRect(x+.4,y+.95,.8,h-1.6);
-   c.fillStyle='#20162365';c.fillRect(x+w-1.2,y+.91,.87,h-1.48);c.fillRect(x+.7,y+h-1.3,w-1.44,.9);
-   if(m<.35){c.fillStyle='#40353658';c.fillRect(x+1,y+h*.55,1+random()*2,.94)}
+  // The atlas and the flat map use the same stone courses. A whole
+  // number of bonds, even row count and shared end stones hide the seams.
+  const walk=mat==='walk',small=mat==='cobblestone'||mat==='sett';
+  const cols=Math.max(5,Math.round(N/(s*(walk?.76:small?.31:.57))));
+  const rows=2*Math.max(4,Math.round(.5*N/(s*(walk?.51:small?.24:.355))));
+  const w=N/cols,h=N/rows,f=s/20;
+  const colors=walk?['#b69f81','#c1ab8a','#c8b595','#bba17f','#caba9e','#c3aa89']:small?
+   ['#857560','#a38d72','#b09a7c','#998e79','#86796c','#968777']:
+   ['#827564','#867d74','#998a74','#8b8178','#7c736b','#958573'];
+  c.fillStyle=walk?'#725d4b':'#40393a';c.fillRect(0,0,N,N);
+  for(let j=0;j<rows;j++)for(let a=0;a<cols;a++){
+   const k=(j*cols+a)*241+197;
+   const X=a*w-(j%2)*w*.5,y=j*h,L=(.34+.44*hash(k))*f;
+   const p=.25*f,z=h-(.38+.12*hash(k+2))*f;
+   const chip=hash(k+3)<.13;
+   for(let x=X;x<N;x+=N){
+    const R=x+w-(.25+.06*hash(k+8))*f;
+    c.beginPath();c.moveTo(x+L,y+p);c.lineTo(R-L,y+.32*f);
+    c.lineTo(R,y+L*1.35);c.lineTo(R,y+z-L);c.lineTo(R-L,y+z);
+    if(chip){c.lineTo(x+w*.6,y+z);c.lineTo(x+w*.47,y+z-1.42*f);c.lineTo(x+w*.38,y+z)}
+    c.lineTo(x+.72*f,y+z);c.lineTo(x+.3*f,y+z-.54*f);c.lineTo(x+.31*f,y+L);
+    c.closePath();c.fillStyle=colors[Math.floor(hash(k+12)*colors.length)];c.fill();
+    c.fillStyle='#ffefc673';c.fillRect(x+L,y+.35*f,w-1.8*L,.58*f);
+    c.fillStyle='#f9e3be43';c.fillRect(x+.42*f,y+L,.55*f,h-2*L);
+    c.fillStyle='#251e2391';c.fillRect(R-.6*f,y+L,.55*f,h-2*L);
+    c.fillStyle='#2c222750';c.fillRect(x+L,y+z-.66*f,w-2*L,.58*f);
+    if(hash(k+6)<.28){
+     c.strokeStyle='#48332e80';c.lineWidth=.4*f;c.beginPath();c.moveTo(x+w*.42,y+z);
+     c.lineTo(x+w*.51,y+z*.67);c.lineTo(x+w*.45,y+z*.55);c.lineTo(x+w*.63,y+z*.19);c.stroke()
+    }
+    for(let i=0;i<5;i++){
+     c.fillStyle=i%2?'#fff5ce4c':'#2e1f285e';
+     c.fillRect(x+f+hash(k+19+i)*(w-2*f),y+f+hash(k+29+i)*(h-2*f),f*(.31+hash(k+41+i)),f*.48)
+    }
+   }
   }
  }
  if(mat==='asphalt'||mat==='concrete'){
-  for(let i=0;i<26;i++){
-   c.fillStyle=i%2?'#a29a8523':'#171e2634';
-   c.beginPath();c.ellipse(random()*N,random()*N,5+random()*27,4+random()*7,random()*3,0,7);c.fill()
+  // Fine aggregate, local repairs and hairline fractures. The edge of each
+  // patch is broken, without radial brush marks or painted guidance signs.
+  for(let j=0;j<28;j++){
+   const x=random()*N,y=random()*N,r=6+random()*19;
+   c.fillStyle=j%3?'#131a2326':'#b09a821c';c.beginPath();
+   for(let k=0;k<12;k++){
+    const a=2*Math.PI*k/12,l=r*(.69+.38*random());
+    c.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l*.69)
+   }
+   c.closePath();c.fill()
   }
-  for(let i=0;i<2000;i++){
-   c.fillStyle=i%3?'#1a16262e':'#ffefd437';c.fillRect(random()*N,random()*N,.4+random()*.84,.35+random()*.81)
+  for(let i=0;i<2500;i++){
+   c.fillStyle=i%3?'#19172655':'#f8eaca4d';c.fillRect(random()*N,random()*N,.4+random()*.83,.4+random()*.76)
   }
-  for(let j=0;j<7;j++){
-   c.strokeStyle='#211d2660';c.lineWidth=random()+.36;c.beginPath();let x=random()*N,y=random()*N;c.moveTo(x,y);
-   for(let i=0;i<8;i++){x+=random()*10-4;y+=random()*6;c.lineTo(x,y)}c.stroke()
+  for(let j=0;j<5;j++){
+   let x=25+random()*192,y=21+random()*149;
+   c.beginPath();c.moveTo(x,y);
+   for(let i=0;i<12;i++){
+    x+=random()*10-4;y+=random()*6;c.lineTo(x,y);
+    if(i===6){c.lineTo(x+4,y-.6);c.lineTo(x+7,y-4);c.moveTo(x,y)}
+   }
+   c.strokeStyle='#ad9e842b';c.lineWidth=2.2;c.stroke();
+   c.strokeStyle='#0a0d16bd';c.lineWidth=1.03;c.stroke()
   }
  }
  if(mat==='grass'){
@@ -2828,7 +2939,9 @@ function drawMini(g,px){
 // Später Nachmittag, lange Schatten und Scheinwerfer in der letzten Minute [A].
 const fabrics=['#df392c','#358e9d','#eb8a29','#2e6965','#be3734','#375992'];
 function aperitivo(x,y,a,s,h,rooftop){
- const t=spiel.zeit*2.7+x,red=fabrics[h%6],jacket=['#1b787d','#f86e41','#fff0bc','#eaba26','#3f5691','#dd4762'];
+ const t=spiel.zeit*2.7+x,red=fabrics[h%6];
+ const n=rooftop?3:h%3===0?4:h%3===1?3:2;
+ const angles=rooftop?[Math.PI,1.57,-1.57]:[0,Math.PI,1.57,-1.57];
  ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(s,s);ctx.lineCap='round';
  function stroke(x,y,u,v,c,w){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke()}
  function diner(x,y,angle,i,sitting=true){
@@ -2836,31 +2949,60 @@ function aperitivo(x,y,a,s,h,rooftop){
   ctx.save();ctx.translate(x,y);ctx.rotate(angle);
   if(sitting){
    rect(-.34,-.33,.6,.66,.08,'#9b572f',ink,.06);
-   stroke(-.35,-.34,-.35,.34,'#f2b966',.1)
+   stroke(-.35,-.34,-.35,.34,'#613a2a',.135);
+   stroke(-.371,-.32,-.371,.32,'#f2b966',.062)
   }
   let skin=['#ffc992','#c98256','#e99861'][i%3];
-  figur(ctx,.045*wave,0,look,1.24,jacket[i%6],['#50332a','#251b26','#ead9ba','#ad512d'][i%4],skin);
+  zeichneMensch(null,i,wave,look);
   for(let m of [-1,1]){
    let u=.41+.095*Math.sin(phase*m),v=m*(.24+.1*wave);
    stroke(.09,.29*m,u,v,'#64372d',.15);stroke(.1,.29*m,u,v,skin,.105);
-   if(m>0&&i%2){dot(u,v,.107,'#fbedd1');dot(u,v,.054,'#683224')}
+   if(sitting&&m>0&&i%2){dot(u,v,.107,'#fbedd1');dot(u,v,.054,'#683224')}
   }
   ctx.restore()
  }
  ctx.save();ctx.translate(rooftop?-.63:0,0);
  dot(.17,.18,.81,'#27161c70');
- rect(-.6,-.59,1.2,1.18,.13,'#fff2cd','#502f2b',.08);
- if(h%2===0){
-  ctx.fillStyle=red+'87';
-  for(let i=-.56;i<.59;i+=.3){ctx.fillRect(-.59,i,1.18,.15);ctx.fillRect(i,-.59,.15,1.18)}
- }else rect(-.56,-.56,1.12,1.12,.08,red);
- let n=rooftop?3:h%3===0?4:h%3===1?3:2;
- for(let i=0;i<n;i++){
-  let b=rooftop?[Math.PI,1.57,-1.57][i]:[0,Math.PI,1.57,-1.57][i];
-  ctx.save();ctx.rotate(b);dot(.38,0,.165,'#713824');dot(.37,-.012,.147,'#fffbe4');dot(.37,0,.079,i%2?'#ebaf34':'#a83924');
-  dot(.38,-.24,.074,'#a8e8ed');diner(.965,0,Math.PI,h+i);ctx.restore()
+ // Bake linen, serving ware, napkins, citrus and herbs once per table style.
+ const cloths=aperitivo.cache??(aperitivo.cache=[]),style=h%6+(rooftop?6:0);
+ if(!cloths[style]){
+  const g=buf(100);
+  g.translate(50,50);g.scale(68,68);g.lineJoin=g.lineCap='round';
+  function dish(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+  function square(x,y,w,d,c){g.fillStyle=c;g.fillRect(x,y,w,d)}
+  square(-.643,-.643,1.286,1.286,'#472d25');
+  square(-.598,-.598,1.196,1.196,'#fff0cd');
+  if(h%2===0){
+   for(let j=-.58;j<.59;j+=.2){
+    square(-.582,j,1.164,.096,red+'8f');square(j,-.582,.096,1.164,red+'8f')
+   }
+  }else{
+   square(-.566,-.566,1.132,1.132,red);
+   g.strokeStyle='#ffedde99';g.lineWidth=.014;g.strokeRect(-.51,-.51,1.02,1.02)
+  }
+  for(let i=0;i<n;i++){
+   g.save();g.rotate(angles[i]);
+   square(.274,.189,.246,.093,'#f8e5c4');
+   square(.287,.205,.226,.029,'#494744');
+   dish(.385,.012,.179,'#45241e88');dish(.364,0,.167,'#fff8dd');
+   if((i+h)%3===0){
+    dish(.353,0,.104,'#ce8341');dish(.353,0,.073,'#4c251c');
+    dish(.336,-.027,.023,'#fbe39c');dish(.443,.061,.035,'#ffffff')
+   }else{
+    dish(.36,0,.113,'#bb5529');dish(.35,-.005,.096,i%2?'#f7b543':'#e76630');
+    dish(.378,.034,.039,'#ffe794');dish(.325,-.042,.037,'#47833f')
+   }
+   dish(.415,-.251,.084,'#362929a3');dish(.406,-.267,.067,'#9bdee4');dish(.383,-.281,.027,'#fffce7');
+   g.restore()
+  }
+  dish(0,0,.153,'#234b36');dish(.051,-.047,.063,'#7da543');dish(-.054,-.032,.065,'#fbbc4d');dish(.05,.074,.061,'#e3472c');
+  cloths[style]=g.canvas
  }
- dot(0,0,.16,'#22634c');dot(-.04,-.04,.07,'#ffb435');dot(.08,.02,.08,'#eb4433');ctx.restore();
+ ctx.drawImage(cloths[style],-.74,-.74,1.48,1.48);
+ for(let i=0;i<n;i++){
+  ctx.save();ctx.rotate(angles[i]);diner(.965,0,Math.PI,h+i);ctx.restore()
+ }
+ ctx.restore();
  if(rooftop){
   if(h%3!==1){
    rect(.62,-.54,.87,1.08,.12,ink);
@@ -2869,7 +3011,12 @@ function aperitivo(x,y,a,s,h,rooftop){
     dot(.9+(i%2)*.24,-.33+i*.17,.083+Math.sin(4*t+i)*.04,'#ffcf35');
     stroke(.69,-.39+.19*i,1.42,-.39+.19*i,'#55483b',.059)
    }
-   for(let i=0;i<2;i++)rect(.82+i*.32,-.32,.19,.61,.09,'#f4974a','#733220');
+   for(let i=0;i<2;i++){
+    const u=.82+i*.32;
+    rect(u,-.32,.19,.61,.09,'#de763d','#713727');
+    stroke(u+.056,-.21,u+.056,.21,'#ffc460',.047);
+    for(let k=0;k<3;k++)stroke(u+.036,.157*k-.115,u+.158,.157*k-.173,'#72301f',.038)
+   }
    diner(1.13,.99,-1.73,h+3,false);
    diner(1.03,-1,1.58+.18*Math.cos(t),h+4,false);
    for(let i=0;i<5;i++){
@@ -2901,11 +3048,14 @@ function drawVita(x,y,X,Y){
 // Die Ziegel bleiben im lokalen Dachkoordinatensystem über Kachelgrenzen hinweg deckungsgleich.
 const coppi=new Map();
 // Coppi: konkave Rinne, gewölbter Deckziegel mit verbreitertem Fuß, Mörtel und Lichtgrat.
-function roofTexture(g,type,s,variant){
- const k=type===1?4:variant%4,key='tile:'+s+':'+k;
+function roofTexture(g,type,s,variant,atlas=false){
+ const k=type===1?4:variant%4,key='tile:'+s+':'+k+':'+Number(atlas);
  if(coppi.has(key))return coppi.get(key);
- const n=14,m=13,w=Math.round(s*(k===4?.57:.68)*n),h=Math.round(s*.83*m),tx=buf(w,h);
- const tile=tx.createImageData(w,h),p=tile.data;
+ // Coppi: a shallow channel between two courses, with the exposed
+ // light edge of the overlapping upper tile. Both axes wrap at a full row.
+ const n=k===4?20:18,m=k===4?16:15;
+ const w=atlas?256:Math.round(s*(k===4?.38:.423)*n),h=atlas?256:Math.round(s*(k===4?.48:.51)*m);
+ const tx=buf(w,h),tile=tx.createImageData(w,h),p=tile.data;
  const palette=[
  ['874d37','995c44','b47a56','764539','ae663f','7f5546','a66550'],
  ['a67451','d59052','ab6c39','865435','9e603f','cc9460','855338'],
@@ -2913,24 +3063,34 @@ function roofTexture(g,type,s,variant){
  ['887159','786352','b9906e','ba8356','926648','ae7547','85664b'],
  ['ab552d','c66939','95452b','c05629','b35e35','b5542d','9d4b28']
  ][k].map(hex=>hex.match(/../g).map(x=>parseInt(x,16)));
- // Schattenfuge, abgerundete Nase und gewölbter Querschnitt. Pro Ziegel ein eigener Ton.
+ const rows=Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>{
+  const id=k*670+i*31+j;
+  const C=hash(id+157)<.042?[147,131,109]:palette[Math.floor(hash(id+113)*palette.length)];
+  return [C,hash(id+647),hash(id+203),hash(id+705),hash(id+1678),hash(id+9997)]
+ }));
  for(let x=0;x<w;x++){
-  let col=x*n/w,i=col|0,u=col-i,offset=hash(i+92*k)*.32;
+  const col=x*n/w,i=col|0,u=col-i,offset=hash(i+92*k)*.32;
   for(let y=0;y<h;y++){
-   let row=y*m/h+offset+.117*(2*u-1)**2,j=Math.floor(row),v=row-j;
-   const id=k*640+i*37+(j%m),base=hash(id+113);
-   const C=hash(id+157)<.061?[138,125,109]:palette[Math.floor(base*palette.length)];
-   const a=(u-.51)/(.32+v*.083),rim=Math.abs(a);
-   let light=rim<1?.85+.42*Math.sqrt(1-a*a)-.28*a:.43+.21*Math.sin((u-.92)*11);
-   if(u<.09)light*=.58;
-   if(v<.13)light*=.31+.37*v;
-   else if(v>.82&&v<.925)light+=.27;
-   else if(v>.93)light*=.53;
-   if(u>.3&&u<.44&&v>.23&&v<.84)light+=.13;
-   let patch=hash((x>>2)*152+(y>>2)+k*1520);
-   let b=(4*(x+y*w)),r=(hash(b)-.5)*20+(patch-.45)*12+3;
-   for(let c=0;c<3;c++)p[b+c]=C[c]*light+r+(c===2?8:0);
-   p[b+3]=255
+   const row=y*m/h+offset+.105*(2*u-1)**2,j=Math.floor(row),v=row-j;
+   const [C,r1,r2,r3,r4,r5]=rows[i][j%m];
+   const a=(u-.505+(r1-.5)*.045)/(.32+v*.085),rim=Math.abs(a);
+   // Warm curved ridges, blue-grey reflected light and a recessed channel.
+   let light=rim<1?.80+.43*Math.sqrt(1-a*a)-.29*a:.51+.14*Math.cos((u-.078)*11);
+   const chipped=r2<.12&&Math.abs(u-.19-.57*r3)<.09&&v>.79;
+   if(v<.083)light*=.30;
+   else if(v<.21)light*=.62+2.55*(v-.083);
+   else if(v>.945)light*=.46;
+   else if(v>.864)light+=.26;
+   if(rim<.75&&a<-.26&&a>-.53)light+=.084;
+   if(r1<.14&&v>.19&&Math.abs(u-r4*.51-.23-.08*Math.sin(9*v))<.035)light*=.56;
+   if(chipped)light*=.55;
+   const pixel=4*(x+y*w),fleck=hash((x>>2)*152+(y>>2)+k*1520);
+   let dust=(hash(pixel)-.5)*20+(fleck-.45)*12+3;
+   if(r5<.19&&fleck>.65&&v<.73)dust+=14;
+   p[pixel]=C[0]*light+dust;
+   p[pixel+1]=C[1]*light+dust+(r3<.11?4:0);
+   p[pixel+2]=C[2]*light+dust+(light<.71?12:5);
+   p[pixel+3]=255
   }
  }
  tx.putImageData(tile,0,0);
@@ -3929,7 +4089,7 @@ function launch(free){
  recent=repeatable?[]:load('recent',[]);recentCargo=repeatable?[]:load('recentCargo',[]);
  deck=Math.floor(hash(spiel.seed)*4294967296)>>>0;
  game.pursuit=false;game.intensity=0;document.body.classList.remove('pursuit');$('chase').hidden=true;
- Object.assign(game,{ended:false,boost:0,cool:0,armed:false,perk:null,free,elapsed:0,lives:3,done:0,total:0,combo:0,chain:0,shield:0,grace:0,heat:0,grip:0,extra:0,cops:[],particles:[],hit:false,impact:null,spawnAt:7,hunt:0,pickup:false,detour:null,secretUsed:false,shopLock:null,risk:false,target:null,job:null,intro:0});
+ Object.assign(game,{ended:false,boost:0,cool:0,armed:false,perk:null,free,elapsed:0,lives:3,done:0,total:0,combo:0,chain:0,shield:0,grace:0,heat:0,grip:0,variator:0,extra:0,cops:[],particles:[],hit:false,impact:null,spawnAt:7,hunt:0,pickup:false,detour:null,secretUsed:false,shopLock:null,risk:false,target:null,job:null,intro:0});
  ton.variante='A';tonMotor?.variante('A');$('toast').textContent='';
  kam.x=R.x;kam.y=R.y;kam.z=zoomBasis()*ZOOM.stand;strasseTick=0;strasseAktualisieren();$('roadName').textContent=R.strasse;
  if(free)navigateTo(null);
@@ -3967,7 +4127,7 @@ function layCoins(gap){
 }
 function hillLimit(slope,tuning=0){
  const up=Math.max(0,slope-.012);
- return (VMAX_STRASSE+tuning)/(1+up*(3.7+up*13))+Math.min(2.4,Math.max(0,-slope)*11)
+ return (VMAX_STRASSE+tuning)/(1+up*(1.68+up*3.4))+Math.min(2.4,Math.max(0,-slope)*11)
 }
 function lifeArt(){
  let left=game.lives,why=game.lastHit;
@@ -4262,11 +4422,11 @@ function home(){
 }
 function cont(){run();tonMotor?.lautstaerke(ton.an?.68:0)}
 function help(from=home){
- modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Der Pfeil neben dem Straßennamen zeigt die nächste Abbiegung in Kartenrichtung. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder eine Risikofahrt ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Höhere Straßenabschnitte wirken wärmer, tiefere kühler. Je enger die Stufen am Bordstein stehen, desto steiler ist die Straße. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links kurz antippen für einen Gasstoß oder halten, um den Motor hochzudrehen. Gib gleichzeitig Gas für 3 Sekunden Turbo mit 20 % mehr Höchsttempo und stärkerem Antritt. Das erhöht die Fahndung um eine Stufe, außer in der freien Fahrt. Nach 7 Sekunden Abkühlzeit kannst du erneut drücken.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Eine Streife kann dich ein Leben kosten. Drei Münzen schützen dich acht Sekunden vor der Polizei. Jede gefangene Streife bringt 6 €.</p><p><b>Unfälle</b> · Fährst du frontal gegen eine Wand, ein Fahrzeug oder einen Passanten, verlierst du ab 10 km/h Aufpralltempo ein Leben. Das gilt auch im Rennen. Streifkontakte und langsames Rangieren sind ungefährlich. Nach einem Treffer hast du fünf Sekunden Schutz. In der freien Fahrt kannst du ohne Lebensverlust üben.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Deine Lieferung bleibt während des Duells erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.12<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. The arrow by the street name shows the next turn as it appears on the map. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a high-risk delivery with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Higher parts of the road look warmer and lower parts cooler. The closer the kerb steps are, the steeper the street. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Tap the left button for a quick rev or hold it to keep revving. Press while accelerating for a 3-second boost with 20% higher top speed and quicker acceleration. This adds one wanted level outside free ride. Press again after the 7-second cooldown.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. A patrol can cost you a life. Three coins protect you from the police for eight seconds. Catch patrols for €6 each while protected.</p><p><b>Crashes</b> · Hitting a wall, vehicle or pedestrian head-on at an impact speed of 10 km/h or more costs a life, including in races. Glancing contact and slow manoeuvres are safe. You get five seconds of protection after losing a life. Practice without losing lives in free ride.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold during the duel.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.12<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. La freccia accanto al nome della via indica la prossima svolta sulla mappa. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con una consegna rischiosa da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. I tratti più alti hanno colori più caldi e quelli più bassi più freddi. Più i gradini sono ravvicinati, più la strada è ripida. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. Tocca il pulsante a sinistra per una sgasata o tienilo premuto per restare su di giri. Mentre acceleri attivi il turbo per 3 secondi, con il 20% in più di velocità massima e più scatto. La ricerca sale di un livello, salvo nel giro libero. Premi di nuovo dopo 7 secondi di ricarica.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Una pattuglia può costarti una vita. Con tre monete hai otto secondi di protezione dalla polizia e guadagni 6 € per ogni pattuglia catturata.</p><p><b>Incidenti</b> · Se colpisci frontalmente un muro, un veicolo o un pedone a una velocità d’impatto di almeno 10 km/h perdi una vita, anche in gara. Sfiorare un ostacolo o fare manovre lente è sicuro. Quando perdi una vita hai cinque secondi di protezione. Nel giro libero puoi allenarti senza perdere vite.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa durante la gara.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.12<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
+ modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Der Pfeil neben dem Straßennamen zeigt die nächste Abbiegung in Kartenrichtung. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder eine Risikofahrt ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Höhere Straßenabschnitte wirken wärmer, tiefere kühler. Je enger die Stufen am Bordstein stehen, desto steiler ist die Straße. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links kurz antippen für einen Gasstoß oder halten, um den Motor hochzudrehen. Gib gleichzeitig Gas für 3 Sekunden Turbo mit 20 % mehr Höchsttempo und stärkerem Antritt. Das erhöht die Fahndung um eine Stufe, außer in der freien Fahrt. Nach 7 Sekunden Abkühlzeit kannst du erneut drücken.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Eine Streife kann dich ein Leben kosten. Drei Münzen schützen dich acht Sekunden vor der Polizei. Jede gefangene Streife bringt 6 €.</p><p><b>Unfälle</b> · Fährst du frontal gegen eine Wand, ein Fahrzeug oder einen Passanten, verlierst du ab 10 km/h Aufpralltempo ein Leben. Das gilt auch im Rennen. Streifkontakte und langsames Rangieren sind ungefährlich. Nach einem Treffer hast du fünf Sekunden Schutz. In der freien Fahrt kannst du ohne Lebensverlust üben.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Deine Lieferung bleibt während des Duells erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.13<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. The arrow by the street name shows the next turn as it appears on the map. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a high-risk delivery with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Higher parts of the road look warmer and lower parts cooler. The closer the kerb steps are, the steeper the street. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Tap the left button for a quick rev or hold it to keep revving. Press while accelerating for a 3-second boost with 20% higher top speed and quicker acceleration. This adds one wanted level outside free ride. Press again after the 7-second cooldown.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. A patrol can cost you a life. Three coins protect you from the police for eight seconds. Catch patrols for €6 each while protected.</p><p><b>Crashes</b> · Hitting a wall, vehicle or pedestrian head-on at an impact speed of 10 km/h or more costs a life, including in races. Glancing contact and slow manoeuvres are safe. You get five seconds of protection after losing a life. Practice without losing lives in free ride.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold during the duel.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.13<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. La freccia accanto al nome della via indica la prossima svolta sulla mappa. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con una consegna rischiosa da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. I tratti più alti hanno colori più caldi e quelli più bassi più freddi. Più i gradini sono ravvicinati, più la strada è ripida. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. Tocca il pulsante a sinistra per una sgasata o tienilo premuto per restare su di giri. Mentre acceleri attivi il turbo per 3 secondi, con il 20% in più di velocità massima e più scatto. La ricerca sale di un livello, salvo nel giro libero. Premi di nuovo dopo 7 secondi di ricarica.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Una pattuglia può costarti una vita. Con tre monete hai otto secondi di protezione dalla polizia e guadagni 6 € per ogni pattuglia catturata.</p><p><b>Incidenti</b> · Se colpisci frontalmente un muro, un veicolo o un pedone a una velocità d’impatto di almeno 10 km/h perdi una vita, anche in gara. Sfiorare un ostacolo o fare manovre lente è sicuro. Quando perdi una vita hai cinque secondi di protezione. Nel giro libero puoi allenarti senza perdere vite.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa durante la gara.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.13<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
  button(tr("Verstanden","Got it","Ho capito"),from,'primary')
 }
 function pause(){
- modal(tr("Pause","Pause","Pausa"),'<p>'+(game.free?tr("Freie Fahrt","Free ride","Giro libero"):score()+tr(" Punkte · "," points · "," punti · ")+game.done+(game.done===1?tr(" Lieferung"," delivery"," consegna"):tr(" Lieferungen"," deliveries"," consegne")))+'</p>',cont);
+ modal(tr("Pause","Pause","Pausa"),'<p>'+(game.free?tr("Freie Fahrt","Free ride","Giro libero"):score()+tr(" Punkte · "," points · "," punti · ")+game.done+(game.done===1?tr(" Lieferung"," delivery"," consegna"):tr(" Lieferungen"," deliveries"," consegne")))+'</p>'+(game.grip||game.extra?tuningSummary():''),cont);
  button(tr("Weiterfahren","Resume","Riprendi"),cont,'primary');button(tr("Stadtplan","Map","Mappa"),city);
  if(game.race)button(tr("Rennen abbrechen","Quit race","Abbandona gara"),()=>endDuel('cancel'),'choice');
  if(window.SR3D&&!failed3D)button(tr('Draufsicht · ','Top view · ','Vista dall’alto · ')+(perspective?'3D':tr('Klassisch','Classic','Classica')),()=>{
@@ -4311,7 +4471,7 @@ function contracts(done=false){
  if(done){
   const meters=distancesFrom(R,shops);
   const paths=shops.map((q,i)=>({q,n:q.name,d:meters.get(q)})).sort((a,b)=>a.d-b.d);
-  for(let {q,n,d} of paths)button(tr("<span>Werkstatt<small>","<span>Garage<small>","<span>Officina<small>")+n+tr(" · ab 8 €</small></span><b>"," · from €8</small></span><b>"," · da 8 €</small></span><b>")+d+' m</b>',()=>toShop(q),'choice officina');
+  for(let {q,n,d} of paths)button(tr("<span>Werkstatt<small>","<span>Garage<small>","<span>Officina<small>")+n+' · '+garagePrice()+'</small></span><b>'+d+' m</b>',()=>toShop(q),'choice officina');
   button(tr("Lokale & Läden · ","Food & shops · ","Locali e negozi · ")+places.length,()=>browseVenues(-1,true),'choice marketOpen')
  }
 }
@@ -4497,20 +4657,57 @@ function paintMenu(){
  });
  choosePaint(window.motorinoPaint);button(tr("Weiterfahren","Resume","Riprendi"),cont,'primary')
 }
+const garageParts=[
+ {key:'grip',limit:2,price:8,title:tr('Sportreifen','Sport tyres','Gomme sportive'),
+  hint:tr('Je Stufe besser lenken und kürzer bremsen','Tighter turns and shorter stops per level','Ogni livello migliora sterzata e frenata')},
+ {key:'variator',limit:2,price:14,title:tr('Variomatik','Variator','Variatore'),
+  hint:tr('Je Stufe +6 km/h und mehr Antritt','+6 km/h and quicker starts per level','+6 km/h e più scatto per livello')},
+ {key:'secretUsed',limit:1,price:18,title:tr('Rennsatz','Racing kit','Kit da gara'),
+  hint:tr('+12 km/h · Fahndung +1','+12 km/h · Wanted +1','+12 km/h · Ricerca +1')}
+];
+function garagePrice(){
+ const part=garageParts.find(p=>p.key!=='secretUsed'&&game[p.key]<p.limit);
+ return part?tr('ab '+part.price+' €','from €'+part.price,'da '+part.price+' €'):tr('Voll ausgebaut','Fully upgraded','Al massimo')
+}
+function tuningSummary(){
+ const speed=Math.round(hillLimit(0,game.extra)*3.6),bonus=Math.round(game.extra*3.6);
+ const levels=garageParts.filter(p=>!game.free||p.key!=='secretUsed').map(p=>'<span>'+p.title+' <b>'+Number(game[p.key])+'/'+p.limit+'</b></span>').join('');
+ const grip=game.grip?tr(' · Lenkung +',' · Steering +',' · Sterzo +')+(game.grip*13)+tr(' % · stärkere Bremsen','% · stronger brakes','% · freni potenziati'):'';
+ return '<div class="tuning"><div>'+levels+'</div><div>'+tr('Ebene','On level ground','In piano')+' <b>'+speed+' km/h (+'+bonus+')</b>'+grip+'</div></div>'
+}
 function garage(q){
- let secret=q.type==='secret',exit=afterShop;
- modal(secret?tr("Nachtservice","Night service","Servizio notturno"):q.name,tr("<canvas class=\"lokalkunst\" id=\"lokalkunst\" role=\"img\" aria-label=\"Werkstatt\"></canvas><p>Guthaben <b>","<canvas class=\"lokalkunst\" id=\"lokalkunst\" role=\"img\" aria-label=\"Garage\"></canvas><p>Balance <b>","<canvas class=\"lokalkunst\" id=\"lokalkunst\" role=\"img\" aria-label=\"Officina\"></canvas><p>Saldo <b>")+spiel.geld+tr(" €</b> · Punkte bleiben erhalten.</p>"," €</b> · You keep your points.</p>"," €</b> · Conservi i punti.</p>"),exit);
+ const secret=q.type==='secret';
+ let open=true,revision=0;
+ const active=()=>open&&game.screen==='panel'&&actionId===panel;
+ const exit=()=>{if(!active())return;open=false;afterShop()};
+ modal(secret?tr('Nachtservice','Night service','Servizio notturno'):q.name,
+  '<canvas class="lokalkunst" id="lokalkunst" role="img" aria-label="'+tr('Werkstatt','Garage','Officina')+'"></canvas><div id="fitted" aria-live="polite"></div>',exit);
+ const panel=actionId;
  ladenPoster($('lokalkunst'),q);
- function buy(key,price,title,info,max,inc){
- let full=game[key]>=max||secret&&game.secretUsed;
- button('<span>'+title+'<small>'+info+'</small></span><b>'+(full?tr("Montiert","Fitted","Montato"):price+' €')+'</b>',()=>{
- geldSetzen(spiel.geld-price);game[key]+=inc;tonMotor?.variante('B');ton.variante='B';
- if(secret){game.secretUsed=true;game.heat=Math.min(3,game.heat+1)}
- exit();jingle('win');note(title+tr(" eingebaut"," installed"," installato"))
- },'choice',full||spiel.geld<price)}
- if(secret)buy('extra',18,tr("Rennsatz","Racing kit","Kit da gara"),tr("Fiktives Tuning · +12 km/h · Fahndung +1","Fictional upgrade · +12 km/h · Wanted +1","Modifica immaginaria · +12 km/h · Ricerca +1"),6.6,3.33);
- else {buy('grip',8,tr("Sportreifen","Sport tyres","Gomme sportive"),tr("Engere Kurven und kürzerer Bremsweg","Tighter turns and a shorter braking distance","Curve più strette e frenata più breve"),2,1);buy('extra',14,tr("Variomatik","Variator","Variatore"),tr("Mehr Antritt und +6 km/h","Faster acceleration and +6 km/h","Più accelerazione e +6 km/h"),3.3,1.67)}
- button(tr("Weiterfahren","Resume","Riprendi"),exit,'primary')
+ const choices=garageParts.filter(part=>(part.key==='secretUsed')===secret)
+  .map(part=>({part,el:button('',null,'choice upgrade')}));
+ button(tr('Weiterfahren','Resume','Riprendi'),exit,'primary');
+ // Keep the poster, scroll position and selected mission while fitting parts.
+ function refresh(){
+  const rev=++revision;
+  $('fitted').innerHTML='<div class="workshopBalance">'+tr('Guthaben','Balance','Saldo')+' <b>'+spiel.geld+' €</b> · '+tr('Punkte bleiben erhalten','You keep your points','Conservi i punti')+'</div>'+tuningSummary();
+  for(const {part,el} of choices){
+   const {key,title,hint,price,limit}=part,n=Number(game[key]),full=n>=limit;
+   el.disabled=full||spiel.geld<price;
+   el.innerHTML='<span>'+title+' · '+n+'/'+limit+'<small>'+hint+'</small></span><b>'+(full?tr('Max.','Max','Max'):price+' €')+'</b>';
+   el.onclick=event=>{
+    if(!active()||rev!==revision||el.disabled||Number(game[key])>=limit||spiel.geld<price||event?.detail>1)return;
+    geldSetzen(spiel.geld-price);
+    if(secret){game.secretUsed=true;game.heat=Math.min(3,game.heat+1)}
+    else game[key]++;
+    // The physics engine expects m/s. Sum independent km/h levels before converting.
+    game.extra=(6*game.variator+(game.secretUsed?12:0))/3.6;
+    tonMotor?.variante('B');ton.variante='B';
+    refresh();jingle('win')
+   }
+  }
+ }
+ refresh()
 }
 function city(){
  modal('Sambuca di Sicilia',tr("<canvas id=\"plan\"></canvas><p><small>Türkis · Du  &nbsp; Gelb · Ziel  &nbsp; Rot · Streifen<br>Orange · Werkstätten  &nbsp; Blau · Polizia<br>Mint · Bars  &nbsp; Koralle · Essen  &nbsp; Lila · Läden</small></p>","<canvas id=\"plan\"></canvas><p><small>Turquoise · You  &nbsp; Yellow · Destination  &nbsp; Red · Patrols<br>Orange · Garages  &nbsp; Blue · Police station<br>Mint · Bars  &nbsp; Coral · Food  &nbsp; Purple · Shops</small></p>","<canvas id=\"plan\"></canvas><p><small>Turchese · Tu  &nbsp; Giallo · Meta  &nbsp; Rosso · Pattuglie<br>Arancione · Officine  &nbsp; Blu · Polizia<br>Menta · Bar  &nbsp; Corallo · Cibo  &nbsp; Viola · Negozi</small></p>")+(game.race?'':jobSummary()),cont);
@@ -4537,7 +4734,7 @@ function city(){
  if(game.detour)button(tr("Umweg abbrechen","Cancel detour","Annulla deviazione"),afterShop);
  else{
  if(game.free)for(const o of game.sights)button('<span>'+o.name+'<small>'+(o.type==='lookout'?tr("Zum Aussichtspunkt","To the viewpoint","Al belvedere"):o.type==='view'?tr("Platzansicht","Square view","Vista sulla piazza"):tr("Tische im Freien","Outdoor tables","Tavoli all’aperto"))+'</small></span><b>'+Math.round(quota(o.x,o.y))+tr(" m ü. M.</b>"," m above sea level</b>"," m s.l.m.</b>"),()=>via(o),'choice');
- if(near)button(near.name+' · '+meters.get(near)+tr(" m · ab 8 €"," m · from €8"," m · da 8 €"),()=>via(near),'choice');
+ if(near)button(near.name+' · '+meters.get(near)+' m · '+garagePrice(),()=>via(near),'choice');
  if(!game.secretUsed&&!game.free&&game.secret)button(tr("Nachtservice · 18 € · Fahndung +1","Night service · 18 € · Wanted +1","Servizio notturno · 18 € · Ricerca +1"),()=>via(game.secret),'choice');
  }
 }

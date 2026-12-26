@@ -23,6 +23,12 @@ function s1(g,paint,turn,rider,bank=0,braking=false){
  p('M-4 86V100M3 86V100',null,'#3b3b40',3);
  p('M-25 34L-18 83L-10 91H12L21 80L28 30Z','#11151c',coal);
  p('M-19 53L-15 76L-10 82M18 45L15 77',null,'#464344',3);
+ // Rubber tread, shielded exhaust on the right, dark open tip facing back.
+ p('M-9 90l9 5 9-5M-9 97l9 5 9-5',null,'#717273',1.45);
+ p('M23 27L33 39L31 76L25 81L19 72Z','#343139',coal,3);
+ p('M24 33L31 44L30 70L25 72Z','#a39c90');
+ p('M29 43V58M24 74H30',null,'#fff2d6',2);
+ disc(27.5,65,1.8,coal);
  p('M0-94L28-80L26-23L31 28L24 75L14 86H-14L-24 75L-31 28L-26-23L-28-80Z',sky,coal,5);
  p('M0-84L25-75L16-26L-16-26L-25-75Z',low);
  p('M-16-63L0-56L16-63L10-24H-10Z',sky);
@@ -42,6 +48,13 @@ function s1(g,paint,turn,rider,bank=0,braking=false){
  p('M-15 58L-18 21L-10-21L-12 24Z','#fffbe1');
  p('M4-24L17 21L13 55L9 62L10 22Z','#a8673b42');
  p('M-16 27L0 30L16 27M-11 60H11',null,'#b48868',1.8);
+ // Two-tone stitched vinyl, amber lens edges and curved passenger grab rail.
+ p('M-17 30Q0 36 17 30L14 56L10 62H-10L-14 56Z','#ecba7936');
+ p('M-11 56L-14 35Q0 39 14 35L11 56',null,'#b6804b',1.2);
+ p('M-9 55L-12 37Q0 41 12 37L9 55',null,'#fffbe1',1.6);
+ p('M-14 68Q0 77 14 68',null,coal,4);
+ p('M-14 68Q0 74 14 68',null,'#dcd7c9',1.6);
+ p('M-18 74L-13 76L-16 79ZM18 74L13 76L16 79Z','#ffd772');
  g.save();g.translate(0,-75);g.rotate(turn);
  p('M-10-10V-38Q-9-44 0-44Q9-44 10-38V-10Z',coal);
  p('M-14 1L-10-34Q0-43 10-34L14 1Z',sky,coal);
@@ -49,6 +62,9 @@ function s1(g,paint,turn,rider,bank=0,braking=false){
  pair(()=>{
   p('M15-3L34-27',null,coal,4);
   p('M31-31L45-34L48-25L33-22Z','#b5bbba',coal,3.8);
+  p('M34-30L43-31L36-25H34Z','#fffdde');
+  p('M39-25L44-31L46-26Z','#597888');
+  p('M28-13L39-11L46-7',null,'#a9a7a5',1.7);
   p('M16-12L47-3M20-2L42 6',null,coal,6);
   p('M25-6L47 0',null,coal,9);
   p('M29-7L45-2',null,'#505158',2);
@@ -58,6 +74,9 @@ function s1(g,paint,turn,rider,bank=0,braking=false){
  p('M-20-15H20L14 5L0 10L-14 5Z',coal);
  p('M-12-11H12L9-1H-9Z','#65707b');p('M-10-9H0L-6-4H-11Z','#b7dfec');
  p('M-20-17H20',null,'#fdfde2',4.5);
+ p('M-12-10H11L9-2H-9Z','#28637b');
+ p('M-9-5Q-4-12 1-5M5-7H8',null,'#d4ffff',1.6);
+ disc(-14,-4,1.7,'#ffb14d');disc(14,-4,1.7,'#86ffc1');
  p('M-21-19L-12-24H8',null,'#fffcd9',2.2);
  g.restore();
  if(rider>=0){
@@ -68,14 +87,27 @@ function s1(g,paint,turn,rider,bank=0,braking=false){
    p('M14 4L24-19',null,'#4c6877',4);
    let X=36*Math.cos(turn)+side*3*Math.sin(turn),Y=-75-3*Math.cos(turn)+side*36*Math.sin(turn);
    g.beginPath();g.moveTo(15+side*dx*.4,-3);g.quadraticCurveTo(40+side*dx*.6,-18,32+side*dx*.5,-40);g.lineTo(X,Y);
-   for(let [c,w] of [[coal,20],[kit,13],['#ffe2a455',4]]){g.strokeStyle=c;g.lineWidth=w;g.stroke()}
-   disc(X,Y+1,8.5,coal);disc(X-2,Y,4,'#423439');
+   for(let [c,w] of [[coal,21],['#5e2a29',16],[kit,13],['#ffe2a455',4]]){g.strokeStyle=c;g.lineWidth=w;g.stroke()}
+   // Shoulder patch and gathered fabric. Rotate the glove and cuff with the grip.
+   g.save();g.translate(32+side*dx*.5,-40);
+   p('M-6 2l9-4-4 5 6-1-8 5Z','#54263085');
+   p('M-5-2L3-6',null,'#ffedbe92',1.8);g.restore();
+   g.save();g.translate(X,Y);g.rotate(turn*side);
+   p('M-7 12L5 13L5 17L-8 16Z',milk);
+   p('M-7 9L6 10L5 13L-7 12Z',coal);
+   disc(0,1,8.5,coal);
+   p('M-6 0L-3-5L4-4L6 0L2 6H-4Z','#4a4543');
+   p('M-4-2L3-1M-5 2L2 3',null,'#908a81',1.6);g.restore();
   });
   g.save();g.translate(dx*.55,dy);g.rotate(bank*.115);
   p('M-21-26Q0-40 21-26L24-7L15 19L-15 19L-24-7Z',kit,coal,4);
   p('M-17-23L0-28L17-23L14 15H-14Z','#193148',coal);
   p('M-11-18L-6 10L11 7L13-16Z','#2e4e6d');p('M-9 7H8',null,'#89aca9',2);
   p('M-12 2H10V6H-12Z','#f3ac53');p('M-15-9L-13 9M13-9L12 9',null,'#332732',2.6);
+  p('M-12 1H10V12H-10Z','#182e40','#0e1929',1.5);
+  p('M-12 2H11V6H-12Z','#ffba58');
+  p('M-6 7H5M-14-10L-17-1M14-10L17-1',null,'#92c4d2',2);
+  p('M8 3V9',null,milk,2);
   g.translate(dx*.4,-35);g.rotate(.26*turn);g.translate(0,35);
   disc(2,-28,24,'#17101c65');disc(1,-34,24,coal);disc(0,-36,20,low);disc(-2,-39,17,sky);
   p('M-17-40Q-11-25 7-26L-4-22Q-18-25-17-40Z',hi);
@@ -84,6 +116,14 @@ function s1(g,paint,turn,rider,bank=0,braking=false){
   p('M-14-52L6-57L-7-51Z','#adf0ff');
   disc(-9,-42,6,hi);disc(-10,-44,3,'#fffceb');
   p('M-14-35L-11-32M-7-31L-5-30',null,'#b7dff8',2.1);
+  // High-gloss visor and recessed vents. Keep a bold outline at phone scale.
+  p('M-17-45Q-12-54 9-56Q-4-55-12-45Z','#e7fbff');
+  p('M-4-51L9-56L15-47Z','#41718a');
+  p('M9-42L16-36L11-33L5-37Z',low);
+  p('M-13-27Q0-17 14-30',null,'#17324f',2.5);
+  p('M-6-22Q0-20 6-22',null,milk,1.8);
+  p('M-6-47L4-46M-4-44H3',null,'#12304a9c',1.6);
+  p('M-14-28Q-4-20 11-27Q16-33 13-38Q9-26-14-28Z','#16315462');
   g.restore()
  }
  g.restore();
@@ -103,7 +143,8 @@ const fleet=new Map();
 function sprite(ref,w,h,paint){
  let image=fleet.get(ref);
  if(!image){
-  const scale=w>64?.75:.625;
+  // About 69 samples per metre. Retain one master per finish for all zoom levels.
+  const scale=w>64?1.375:1;
   image=document.createElement('canvas');image.width=Math.round(w*scale);image.height=Math.round(h*scale);
   const g=image.getContext('2d');g.scale(image.width/w,image.height/h);g.translate(w/2,h/2);g.lineJoin=g.lineCap='round';
   function path(d,c,out,line=1.5){
@@ -134,9 +175,27 @@ function cast(g,heading,w,h,reach){
   else g.ellipse(u,v,a*.5,b*.5,0,0,7);
   g.fill()
  };
- shade(x,y,w*.962,h*.923,'#160f235e');
- shade(x*.45,y*.45,w*.977,h*.972,'#20141f5e');
- shade(0,0,w*1.025,h*1.068,'#161622c3')
+ if(w<3){
+  // Separate tire, machine and upper rider silhouette incl. head and handlebars.
+  shade(0,0,w*1.08,h*.56,'#131020cd');
+  shade(x*.36,y*.36,w*.93,h*.88,'#17101ec8');
+  // A single cast silhouette prevents dark rings where the projections meet.
+  const a=x*.76,b=y*.76;
+  g.fillStyle='#160f237c';g.beginPath();
+  g.moveTo(a-.24,b-.22);
+  g.quadraticCurveTo(a+.09,b-.46,a+.64,b-.31);
+  g.quadraticCurveTo(a+.76,b-.54,a+.84,b-.32);
+  g.quadraticCurveTo(a+1.04,b,a+.84,b+.32);
+  g.quadraticCurveTo(a+.76,b+.54,a+.64,b+.31);
+  g.quadraticCurveTo(a+.09,b+.46,a-.24,b+.22);
+  g.quadraticCurveTo(a-.7,b,a-.24,b-.22);g.closePath();
+  g.moveTo(x+.61,y);g.arc(x+.33,y,.28,0,Math.PI*2);g.fill();
+  return
+ }
+ shade(x,y,w*.947,h*.92,'#160f235e');
+ shade(x*.52,y*.52,w*.987,h*.973,'#20141f62');
+ shade(0,0,w*1.024,h*1.062,'#161622be');
+ shade(0,0,w*.986,h*1.036,'#0e1114d2')
 }
 function flash(g,x,y,w,h,amber=false){
  const r=amber?.45:.54;
@@ -166,6 +225,14 @@ function automobile(g,a,kind,t){
   p('M-70 33L60 32L78 37L43 40L-61 40Z','#27132468');
   p('M44-29L80-26Q87 0 80 26L44 29Z','#fff5d81a','#2e15264f',2);
   p('M49-25L78-23L56-20L51 14Z','#fff9de40');
+  // Pressed hood lines, chrome grille trim and inset lower valance.
+  p('M58-22L80-19Q83 0 80 19L58 23',null,'#fff8dd73',1.3);
+  p('M59 20L80 18M58-24L78-21',null,'#4e28388d',1.1);
+  p('M83-18L89-14V14L83 18Q88 0 83-18Z','#23212b');
+  p('M84-14Q89 0 84 14',null,'#bdc9ca',1.1);
+  r(85,-3,3,6,1.4,'#fcf2ce','#433a33',.8);
+  p('M-90-15V15M-90-33L-83-37M-90 33L-83 37',null,'#20131d80',1.8);
+  p('M-93-14V12',null,'#ffeecc88',1.8);
   p('M89-15L93-13V13L89 15Z',rim);
   p('M91-12V12',null,'#87949a',1.8);
   r(94,-6,2,12,1,bright);r(-96,-7,2,14,1,'#e1d7bc');
@@ -190,6 +257,16 @@ function automobile(g,a,kind,t){
   const wind=van?'M31-31L55-32Q65-31 65 0T55 32L31 31Z':'M14-31L41-32Q56-31 56 0T41 32L14 31Z';
   p(wind,glass,shade,3);
   c.save();c.clip(new Path2D(wind));
+  const xStart=van?34:22;
+  sides(j=>{
+   r(xStart,6,14,18,4,'#132431bb','#80919b55',1);
+   r(xStart+1,8,7,14,3,'#9cc0bf33');
+  });
+  // Steering wheel, sunlit dashboard and the reflected outline of a narrow street.
+  d(xStart+13,-14,7.4,'#131922');d(xStart+13,-14,5.6,'#68869878');
+  p('M20-32H48L44-27L40-27L36-24L35-26L27-24L24-15L20-17Z','#b4dee7a8');
+  p('M27 29L34 16L37 19L43 9L49 11L48 16L61 15L56 32H27Z','#141c2c75');
+  p('M25-31L49-31L24 15L14 18Z','#d4f1f324');
   p('M27-34L56-33L19 36L7 36Z','#c7efff38');p('M60-35L63-35L37 36L27 36Z','#e7f9ff26');
   c.restore();
   const x=van?61:52;
@@ -220,14 +297,29 @@ function automobile(g,a,kind,t){
   r(a,-29,l,58,6,paint,'#2f222e',2.4);
   r(a+1.6,-27,l-3.2,54,5,sheen);
   r(a+4,-27,l-8,3,1.5,'#fff7ca80');
+  p('M'+(a+5)+' 25h'+(l-10),null,'#36283d55',1.35);
+  p('M'+(a+7)+'-24h'+(l-18),null,'#fff5cd85',1.22);
+  if(!van){
+   p('M-92-11Q-86 0-92 11',null,'#20192299',1.25);
+   r(-87,-3,3.2,6,1.6,'#ccd5ca',rim,1);
+   sides(j=>{
+    p('M-77 31L-66 37L-44 39M50 39L67 37L77 33',null,j===1?'#2011188f':'#ffebbf9d',1.8);
+    r(-7,37,5.2,.9,.45,'#f5ededc9')
+   })
+  }
   if(retro){
    // Folded fabric roof on the old compact.
    r(-42,-21,52,42,6,'#191721','#d8c099',2);
    r(-40,-20,48,38,5,'#393339');
    for(let i=0;i<5;i++){r(-37+i*9,-19,1.5,36,.7,'#1b1822');r(-35+i*9,-19,1.2,36,.5,'#51474a')}
    r(-41,-18,3,35,1,'#958778')
+   p('M-40-18L-21-19L-31 16L-40 16Z','#ffd6ab1d');
+   p('M-36 17H6M-36-17H6',null,'#bbaa8e8a',1.2)
   }else if(!van){
    r(-13,-21,24,42,4,glass,rim,2);p('M-9-19H7L-11 13Z','#c1efff44');
+   p('M-11-7L-4-20H2L-11 8ZM9-5V1L-2 17H-6Z','#e7f8ff52');
+   p('M-11 11L8 4V19H-10Z','#10202f55');
+   p('M-41-22H14M-41 22H14',null,'#56493159',1.2);
    p('M-34 0L-49 1',null,'#111522',2.5);d(-34,0,2.8,trim)
   }
  });
@@ -266,6 +358,11 @@ function roadBike(g,t,police,intercept,traffic){
   if(police)r(-4,-2,18,4,2,body);
   p('M10-11Q17 0 10 11L16 8Q21 0 15-10Z',ink);
   d(4,-6,3,'#fff');
+  p('M11-7L15-6L17 2Z','#80bcd9');
+  p('M-1 7Q5 12 10 5',null,'#59493e',1.4);
+  p('M-17-10H-10M-17 10H-10',null,'#efddb286',1.7);
+  p('M-38-9Q-41 0-38 9M-34-8V8',null,'#dbc5a486',1.5);
+  sides(j=>{r(27,15,2,6,1,'#ece3cd');d(33,17,1.7,'#756c5b')});
   r(-46,-7,5,14,2,'#eb3529',ink)
  });
  g.drawImage(bike,-1.32,-.72,2.64,1.44);

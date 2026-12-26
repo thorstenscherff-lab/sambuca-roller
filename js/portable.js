@@ -1,14 +1,14 @@
 // Built from tools/collina/raster.ts with portable.cjs
 window.SR_PORTABLE=function(){
 'use strict';
-const buffer=new ArrayBuffer(45*1048576),u=new Uint8Array(buffer),i=new Int32Array(buffer),v=new Float32Array(buffer);
+const buffer=new ArrayBuffer(47.5*1048576),u=new Uint8Array(buffer),i=new Int32Array(buffer),v=new Float32Array(buffer);
 const memory={buffer,fill:(a,val,n)=>u.fill(val,a,a+n),copy:(a,b,n)=>u.copyWithin(a,b,b+n)};
 const {min,max}=Math,i32=x=>x|0,u32=x=>x>>>0,f32=x=>x;
 const load_i32=x=>i[x>>>2],load_f32=x=>v[x>>>2],load_u8=x=>u[x];
 const store_i32=(x,c)=>i[x>>>2]=c,store_f32=(x,c)=>v[x>>>2]=c;
 // Sambuca Roller · software depth buffer. All positions are in world metres.
-// Boxes: 16 MB material map, 8 MB surfaces, <= 1 Mpx colour/depth/occlusion, 60000 triangles, 4 MB road distances.
-const MB=1048576, MAP=MB, TEX=17*MB, RGB=25*MB, Z=29*MB, SAVE=33*MB, GEO=37*MB, ROAD=41*MB;
+// Boxes: 16 MB material map, 8 MB surfaces, <= 1 Mpx colour/depth/occlusion, 60000 triangles, 4 MB road distances, 2.5 MB for ten close-up materials.
+const MB=1048576, HD=45*MB, MAP=MB, TEX=17*MB, RGB=25*MB, Z=29*MB, SAVE=33*MB, GEO=37*MB, ROAD=41*MB;
 let width=0,height=0;
 let cx,cy,scale,pitch;
 function rgba(r,g,b){return r|(g<<8)|(b<<16)|0xff000000}
@@ -39,6 +39,16 @@ function texel(t,u,v){
  return load_i32(TEX+(t<<16)+((v&127)<<9)+((u&127)<<2))
 }
 function filter(t,u,v){
+ // Large, often seen surfaces keep twice the detail per axis. The other
+ // materials retain their compact 128-pixel pages and cutout semantics.
+ if((t>=2&&t<=5)||t===8||(t>=16&&t<=20)){
+  const layer=t>=16?t-11:t===8?4:t-2;
+  const start=HD+(layer<<18);
+  let U=u*2,V=v*2,X=i32(Math.floor(U)),Y=i32(Math.floor(V));
+  let a=i32((U-f32(X))*256),b=i32((V-f32(Y))*256);
+  const x0=(X&255)<<2,x1=((X+1)&255)<<2,p=start+((Y&255)<<10),q=start+(((Y+1)&255)<<10);
+  return mix(mix(load_i32(p+x0),load_i32(p+x1),a),mix(load_i32(q+x0),load_i32(q+x1),a),b)
+ }
  let x=i32(Math.floor(u)),y=i32(Math.floor(v));
  let a=i32((u-f32(x))*256),b=i32((v-f32(y))*256);
  return mix(mix(texel(t,x,y),texel(t,x+1,y),a),mix(texel(t,x,y+1),texel(t,x+1,y+1),a),b)
