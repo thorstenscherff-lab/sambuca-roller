@@ -1,4 +1,4 @@
-/* Sambuca Roller, Version 7.9. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Version 7.12. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
@@ -7,7 +7,7 @@ const tr=window.SR.t;
 const optionsQuery=Scores.enabled?'':location.search;
 [tr('Himmelblau','Sky blue','Azzurro'),tr('Rot','Red','Rosso'),tr('Mint','Mint','Menta'),tr('Anthrazit','Charcoal','Antracite')].forEach((label,i)=>S1.colors[i][0]=label);
 const T0 = performance.now();
-const VERSION = 'v7.9';
+const VERSION = 'v7.12';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -15,7 +15,7 @@ const FARBE = {
   rand: '#1f1c1e', asphalt: '#5d5a55', asphaltHell: '#67645e', mittellinie: '#d8d0b4',
   fussweg: '#bfae8a', treppe: '#a8987a', feldweg: '#9b8458',
   schatten: 'rgba(16,16,28,0.58)', kante: '#2a2420',
-  // Dächer nach Fachprüfung 27.11.2026 [A]: alte Hohlziegel verwittert (4 Töne je Haus), Neubau-Ziegel rot, Flachdach grau (Bauvorgabe 26.11.)
+  // Dächer nach Fachprüfung 27.12.2026 [A]: alte Hohlziegel verwittert (4 Töne je Haus), Neubau-Ziegel rot, Flachdach grau (Bauvorgabe 26.11.)
   ziegelAlt: ['#9a6a50', '#a8785a', '#8a6b55', '#968677', '#a36e52'],
   ziegelNeu: ['#c0553a', '#b84f36', '#c96245'],
   moertel: '#d9cbb0', flechte: 'rgba(120,118,108,.55)',
@@ -91,6 +91,11 @@ function vorbereiten() {
   if(edge!==-1)kern.splice(edge+2,0,1777,706,1783.3,700.8,1783.3,694.2,1781.2,688.1,1784.3,686,1784.3,682.4,1782.1,680.5,1776.9,681.7,1756.4,680.1,1750,680.4); kernBB = bboxVon(kern);
   // V6.1 Korr. 13:49: Kollisionsumrisse je Haus (kr). An echten Durchgängen: Haus minus Röhre der gezeichneten Bogenbreite (baue_v61.py, kgeb)
   for (const b of geb) b.kr = [b.k]; for (const [gi, teile] of (V5.kgeb || [])) if (geb[gi]) geb[gi].kr = teile;
+  // Terrace scenes are only possible on level sections of the current
+  // roof model. Never let old rooftop tables override the actual material.
+  const decks=new Set(roofs.filter(q=>q.t===2&&q.home.kind!=='poste').map(q=>q.blockId+':'+q.j));
+  VITA.roofs=VITA.roofs.filter(t=>decks.has(t[4]+':'+t[5]));
+  V5={...V5,dachszenen:V5.dachszenen.filter(t=>decks.has(t.geb+':'+t.j))};
   SZENEN_DACH = new Set((V5.dachszenen || []).filter((d) => d.j !== undefined).map((d) => d.geb * 100 + d.j));
   for(let q of VITA.roofs)SZENEN_DACH.add(q[4]*100+q[5]);
   // V6-Orte (Polizia, Werkstatt Via Catena) an die bestehende Ortsliste hängen; Schild ist Gattungsname [T] t950u/t951u
@@ -117,6 +122,11 @@ function baeumeSaeen() {
   gitterBaum = neuesGitter(); baeume = [];
   for (const b of V5.baeume_osm) baeume.push([b.c[0], b.c[1], Math.min(3.0 + hash(b.id % 100000) * 1.4, b.rm ?? 99), 'osm']); // V6.1: Krone endet 0,6 m vor der Straßenfläche (rm aus baue_v61.py)
   for (const b of V5.baeume_gen) baeume.push([b.c[0], b.c[1], b.r, b.t]);
+  if(V5.baeume_gen.length){
+   // Umbrella pine on the west forecourt. The shrubs are inside the low retaining wall.
+   baeume.push([1574.5,502.9,4.52,'pignone'],[1572.4,499.6,2.52,'pignone']);
+   for(let j=0;j<7;j++)baeume.push([1581.1+j*2.35,508.34-j*.96,1.05+(j%3)*.10,j%3===0?'oleander':'lentisco'])
+  }
   baeume.forEach((b, i) => insGitter(gitterBaum, [b[0], b[1], b[0], b[1]], i, b[2] + 2));
 }
 function frei(x, y, abG, abS) {
@@ -250,6 +260,67 @@ const DACH = {
 };
 const LICHT = [-.7, -.7];  // Licht von oben links (Schatten nach unten rechts wie v4.5)
 function zeichneParzellen(g, b, s, ox, oy) {
+  if(b.i===114429874){
+    // Ufficio postale, Viale Gramsci. All three parcels share one roof.
+    // Local metres from the west end of the south facade, as in ufficio().
+    const p=b.p,angle=Math.atan2(p.at(-1)-p[1],p.at(-2)-p[0]);
+    const rect=(color,x,y,w,h)=>{g.fillStyle=color;g.fillRect(x,y,w,h)};
+    g.save();g.translate((p[0]-ox)*s,(p[1]-oy)*s);g.scale(s,s);
+    // Recessed windows, low concrete fins and the entrance canopy.
+    g.save();g.rotate(angle);g.transform(1,0,.2,1,0,0);
+    rect('#766656',0,-.08,15.05,1.28);rect('#364044',3.3,.16,10.6,.9);
+    rect('#3d312d',1,.15,2,.98);
+    for(let i=0;i<50;i++){
+      const x=.1+i*.3,h=i>=11&&i<46?1.12:.45;
+      rect('#837461',x+.08,0,.12,h);rect(i%3?'#eddbc2':'#c6b59e',x,0,.11,h)
+    }
+    rect('#675744',.64,.94,2.88,.5);rect('#d7c6ae',.6,.88,2.88,.42);
+    g.restore();
+    // The footprint is expressed in world axes. Clip before applying the roof angle.
+    g.beginPath();pfad(g,p,1,p[0],p[1]);g.closePath();
+    g.save();g.clip();g.rotate(angle);
+    rect('#d5cabb',-1,-19,17,20);rect('#bcae9c',-1,-19,17,4.05);
+    for(let i=0;i<16;i++){
+      rect('#8274623b',i,-18,.055,18);rect('#fffce03b',i+.055,-18,.055,18)
+    }
+    // Rear service boxes and two rows of translucent skylights.
+    const box=(x,y,w,h,top)=>{
+      rect('#554e488c',x+.12,y+.29,w,h);rect('#9b8c7c',x,y,w,h+.14);
+      rect('#f1e4d1',x,y,w,h);rect(top,x+.1,y+.1,w-.2,h-.2)
+    };
+    rect('#8c8074',1.67,-13.68,5.5,.9);
+    for(let i=0;i<3;i++)box(7.57+i*1.43,-14.02,1.29,1.2,'#645f5b');
+    for(let i=0;i<7;i++)for(let row=0;row<2;row++){
+      const x=3.85+i*1.12,y=-12.49+row*3.67;
+      box(x,y,1.02,1.46,'#a4aaa9');rect('#e3ebe7',x+.15,y+.15,.72,1.08)
+    }
+    // South-facing photovoltaic field with short returns at its ends.
+    for(let row=0;row<3;row++){
+      const y=-2.58-row*2.08,glass=g.createLinearGradient(0,y,0,y+2.03);
+      glass.addColorStop(0,'#1c3041');glass.addColorStop(.58,'#405f77');glass.addColorStop(1,'#243348');
+      for(let i=0;i<10;i++){
+        if(row===2&&i>0&&i<8)continue;
+        const x=2.2+i*1.15;
+        rect('#655d55ba',x+.1,y+.25,1.16,2.04);rect('#b4b8b8',x,y,1.15,2.07);
+        rect(glass,x+.04,y+.04,1.07,1.99);
+        for(let n=1;n<12;n++){
+          rect('#bed6eb55',x+.04,y+2.03*n/12,1.07,.024);
+          if(n<6)rect('#bed6eb55',x+1.15*n/6,y+.04,.022,1.99)
+        }
+      }
+    }
+    g.restore();g.lineJoin='round';g.beginPath();pfad(g,p,1,p[0],p[1]);g.closePath();
+    for(const [w,color] of [[.42,'#584838'],[.27,'#f2e3cc']]){
+      g.strokeStyle=color;g.lineWidth=w;g.stroke()
+    }
+    g.rotate(angle);g.translate(1.84,.77);g.scale(.82,.66);
+    g.fillStyle='#ffcb22';g.strokeStyle='#20253a';g.lineWidth=.11;
+    g.beginPath();g.arc(0,0,1,0,Math.PI*2);g.fill();g.stroke();
+    g.lineWidth=.17;g.beginPath();g.moveTo(-.56,.46);g.lineTo(-.34,-.44);
+    g.bezierCurveTo(.36,-.57,.14,.12,-.43,.04);
+    g.moveTo(.13,-.44);g.lineTo(.69,-.44);g.moveTo(.43,-.44);g.lineTo(.21,.46);g.stroke();
+    g.restore();return
+  }
   const lw = (m, min = 1) => Math.max(min, m * s);
   for (const q of b.d) {
     const margin=1.6;
@@ -266,14 +337,11 @@ function zeichneParzellen(g, b, s, ox, oy) {
     const hid = b.i * 131 + q.c * 7 + Math.round(R0.cx * 10);
     if (q.t === 2) { // Flachdach grau: Plattenfugen, Brüstung, Wassertank, Antenne
       flatRoof(g,s,hid,X0,Y0,X1-X0,Y1-Y0,szDach);
-      if(!szDach){flatProps(g,s,hid,X0,Y0,X1-X0,Y1-Y0);weather(g,s,hid,X0,Y0,X1-X0,Y1-Y0,false)}
+      if(!szDach&&hash(q.roofIndex+202)>=.36){flatProps(g,s,hid,X0,Y0,X1-X0,Y1-Y0);weather(g,s,hid,X0,Y0,X1-X0,Y1-Y0,false)}
       g.restore();
       g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = ['#d4cfc0','#b9ac9c','#968b81'][Math.floor(hash(hid+12)*3)]; g.lineWidth = lw(.28); g.stroke();
-      const fl = (R0.x1 - R0.x0) * (R0.y1 - R0.y0), u = hash(hid);
-      if (!szDach && fl > 14 && u < .5) { const tx = (R0.cx + ca * R0.x0 * .45 - ox) * s, ty = (R0.cy + sa * R0.x0 * .45 - oy) * s, r = .55 * s;
-        g.fillStyle = 'rgba(24,18,16,.5)'; g.beginPath(); g.arc(tx + .3 * s, ty + .4 * s, r, 0, 7); g.fill();
-        g.fillStyle = u < .2 ? '#eceae4' : u < .38 ? '#96c4e2' : '#84888c'; g.beginPath(); g.arc(tx, ty, r, 0, 7); g.fill(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.08); g.stroke(); }
-      if (!szDach && fl > 30 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
+      const fl = (R0.x1 - R0.x0) * (R0.y1 - R0.y0);
+      if (!szDach && fl > 30 && hash(q.roofIndex+202)>=.36 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
     } else {
       g.fillStyle=roofTexture(g,q.t,s,Math.floor(hash(hid+15)*4));
       g.fillRect(X0,Y0,X1-X0,Y1-Y0);
@@ -305,6 +373,7 @@ function zeichneParzellen(g, b, s, ox, oy) {
      q.skylight=clamp((q.eave-q.baseZ-7)*.033+.022*(sum/Math.max(1,w)-1),-.12,.15)
     }
     g.fillStyle=q.skylight>0?'#ffd596':'#211835';g.globalAlpha=Math.abs(q.skylight);g.fill();g.globalAlpha=1;
+    roofFurniture(g,q,s,ox,oy);
     roofEdge(g,q,s,ox,oy,hid);
   }
   g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.3, 1.5); g.stroke();
@@ -368,7 +437,7 @@ function zeichneDach(g, b, s, ox, oy) {
   if (b.m === 3) { g.strokeStyle = FARBE.wzKante; g.lineWidth = .55 * s; g.stroke(); g.strokeStyle = FARBE.kante; g.lineWidth = .2 * s; g.stroke(); }
   else if (b.m === 2) { g.strokeStyle = '#6f6d67'; g.lineWidth = Math.max(1, .3 * s); g.stroke(); g.strokeStyle = '#c2c0b8'; g.lineWidth = Math.max(1, .1 * s); g.stroke(); } // Brüstung
   else { g.strokeStyle = 'rgba(42,30,22,.8)'; g.lineWidth = Math.max(1, .16 * s); g.stroke(); }
-  if (b.m === 2) { const area = (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]); if (area > 40 && h0 > .35) { const tx = (R0.cx + Math.cos(b.a) * R0.x1 * .45 - ox) * s, ty = (R0.cy + Math.sin(b.a) * R0.x1 * .45 - oy) * s; g.fillStyle = 'rgba(20,14,10,.35)'; g.beginPath(); g.arc(tx + .25 * s, ty + .3 * s, .62 * s, 0, 7); g.fill(); g.fillStyle = h0 > .7 ? '#9fc4d6' : '#ecebe4'; g.beginPath(); g.arc(tx, ty, .6 * s, 0, 7); g.fill(); g.strokeStyle = '#555'; g.lineWidth = 1; g.stroke(); }
+  if (b.m === 2) { const area = (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]);
     if (area > 70 && h0 < .6) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s; g.strokeStyle = '#3a3a3a'; g.lineWidth = Math.max(1, .08 * s); g.beginPath(); g.moveTo(ax - .8 * s, ay); g.lineTo(ax + .8 * s, ay); g.moveTo(ax, ay - .5 * s); g.lineTo(ax, ay + .5 * s); g.stroke(); } }
 }
 // V6.1 (Variante K): rot-weiße Schranke quer zur Straße dort, wo der Spielfeldrand eine Straße abschneidet (keine Schrift, kein Wappen, reine Zeichnung)
@@ -463,7 +532,7 @@ function coverPassages(ox,oy,z,km){
 function arches(g,s,ox,oy,projectY=null,span=512){
  for(const t of passagen)for(const [x,y,a,w] of t.portals){
   const py=projectY?projectY(x,y):y;
-  if(projectY&&t.roof?.i===238427483&&y>901)continue;
+  if(projectY&&(t.roof?.i===1077935631||t.roof?.i===238427483&&y>901))continue;
   if(x<ox-6||x>ox+span/s+6||py<oy-6||py>oy+span/s+6)continue;
   g.save();g.translate((x-ox)*s,(py-oy)*s);g.rotate(a-Math.PI/2);g.scale(w*s,w*s);
   const c=(x,y,w,h,v)=>{g.fillStyle=v;g.fillRect(x,y,w,h)};
@@ -552,6 +621,15 @@ function miniVorbereiten() {
   for (const f of fl) { if (f.t !== 'platz') continue; g.beginPath(); pfad(g, f.p, MINI_S, 0, 0); g.fillStyle = '#e2d3a8'; g.fill(); }
   for (const b of geb) { g.beginPath(); pfad(g, b.p, MINI_S, 0, 0); g.fillStyle = b.m === 3 ? '#eb8a49' : '#3a6263'; g.fill(); }
   if (kern.length) { g.beginPath(); g.rect(0, 0, miniBild.width, miniBild.height); pfad(g, kern, MINI_S, 0, 0); g.closePath(); g.fillStyle = 'rgba(30,22,12,.45)'; g.fill('evenodd'); g.beginPath(); pfad(g, kern, MINI_S, 0, 0); g.closePath(); g.strokeStyle = '#f2e6c4'; g.lineWidth = 1.2; g.stroke(); }
+  // The static background is also used by the full map. Keep a canvas if
+  // ImageBitmap is unavailable or the browser cannot allocate the snapshot.
+  if(typeof createImageBitmap==='function'){
+   const source=miniBild;
+   createImageBitmap(source).then(bitmap=>{
+    if(miniBild===source)miniBild=bitmap;
+    else bitmap.close()
+   }).catch(()=>{})
+  }
 }
 function zeichneOrt(o, X, Y) {
   // Stecknadel: Werkstatt mit Schlüssel, Polizia mit neutralem Schild (kein Wappen, kein Dienstsiegel) [A]
@@ -576,7 +654,8 @@ function zeichneMini() {
   const m = $('mini'); const px = Math.round(116 * dpr); if (m.width !== px) { m.width = m.height = px; }
   const g = m.getContext('2d'); const z = 1.0 * dpr; // 1 css-px Mini = 1/0.35 m -> Sicht ~330 m
   g.fillStyle = '#3c372f'; g.fillRect(0, 0, px, px);
-  g.save(); g.translate(px / 2, px / 2); g.scale(z, z); g.translate(-R.x * MINI_S, -R.y * MINI_S); g.drawImage(miniBild, 0, 0); g.restore();
+  const x=R.x*MINI_S-px/(2*z),y=R.y*MINI_S-px/(2*z);
+  g.drawImage(miniBild,x,y,px/z,px/z,0,0,px,px);
   for (const o of (D.orte || [])) { const X = px / 2 + (o.c[0] - R.x) * MINI_S * z, Y = px / 2 + (o.c[1] - R.y) * MINI_S * z; if (X > 0 && Y > 0 && X < px && Y < px) { g.fillStyle = (o.typ || o.t) === 'polizei' ? '#4a6d8c' : '#e8792f'; g.strokeStyle = '#1a1618'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(X, Y, 4 * dpr, 0, 7); g.fill(); g.stroke(); } }
   drawMini(g,px);g.save(); g.translate(px / 2, px / 2); g.rotate(R.kurs); g.fillStyle = '#7fe0c0'; g.strokeStyle = '#1f1c1e'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.moveTo(7 * dpr, 0); g.lineTo(-5 * dpr, -5 * dpr); g.lineTo(-3 * dpr, 0); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke(); g.restore();
 
@@ -664,6 +743,112 @@ const repeatable=new URLSearchParams(optionsQuery).has('seed');
 let lastParked=new Set(repeatable?[]:loadParking());
 function loadParking(){try{return JSON.parse(localStorage.getItem('sr7.parked'))||[]}catch{return []}}
 const bay=(x,y)=>x+'/'+y;
+// A bay is a rotated rectangle, never just a point. Intersect every nearby
+// facade segment in the car's local axes, including mirrors and bumper.
+function bodyClear(x,y,k){
+ const c=Math.cos(k),s=Math.sin(k),L=2.01,W=1.03;
+ function hits(q){
+  const bb=q.bb;
+  if(bb[0]>x+2.3||bb[2]<x-2.3||bb[1]>y+2.3||bb[3]<y-2.3)return false;
+  const p=q.p;
+  if(punktInPoly(x,y,p))return true;
+  let a=p[p.length-2]-x,b=p[p.length-1]-y,u=a*c+b*s,v=b*c-a*s;
+  for(let i=0;i<p.length;i+=2){
+   a=p[i]-x;b=p[i+1]-y;
+   const U=a*c+b*s,V=b*c-a*s,dx=U-u,dy=V-v;
+   // Separating axes of the two box sides and the segment normal.
+   if(Math.min(u,U)<=L&&Math.max(u,U)>=-L&&Math.min(v,V)<=W&&Math.max(v,V)>=-W&&
+      Math.abs(u*dy-v*dx)<=L*Math.abs(dy)+W*Math.abs(dx))return true;
+   u=U;v=V
+  }
+  return false
+ }
+ for(const i of ausGitter(gitterGeb,x-2.3,y-2.3,x+2.3,y+2.3))if(hits(geb[i]))return false;
+ for(const i of ausGitter(roofGrid,x-2.3,y-2.3,x+2.3,y+2.3))if(hits(roofs[i]))return false;
+ return true
+}
+// A wall south of an otherwise valid parking bay may hide most of the
+// car in the fixed projection. Keep the driver's view of obstacles open.
+const parkingChecks=new Map();
+function usableBay(x,y,k){
+ const id=bay(x,y)+'/'+k;
+ if(parkingChecks.has(id))return parkingChecks.get(id);
+ let ok=bodyClear(x,y,k);
+ if(ok){
+  const c=Math.cos(k),s=Math.sin(k),base=quota(x,y);
+  let hidden=0;
+  check:for(const t of [-1.4,0,1.4])for(const w of [-.54,0,.54]){
+   const u=x+t*c-w*s,v=y+t*s+w*c;
+   for(let d=.13;d<5;d+=.3){
+    const q=roofAt(u,v+d);
+    if(!q||d>.22*((q.baseZ-base)*1.82+q.eave-q.baseZ)+.29)continue;
+    if(++hidden>=4){ok=false;break check}
+    break
+   }
+  }
+ }
+ parkingChecks.set(id,ok);
+ return ok
+}
+function fitBay(x,y,k){
+ const c=Math.cos(k),s=Math.sin(k);
+ for(const offset of [0,.16,-.16,.32,-.32,.46,-.46]){
+  const X=x-s*offset,Y=y+c*offset;
+  if(usableBay(X,Y,k))return [X,Y]
+ }
+}
+function fitLane(x,y,k,id){
+ const p=D.graph.kanten[id].p;
+ const c=Math.cos(k),s=Math.sin(k);
+ for(const d of [0,2.4,-2.4,4.8,-4.8,7.2,-7.2]){
+  const X=x+d*c,Y=y+d*s;
+  if(d){
+   // Move obstructions only along their own road segment, never across junctions.
+   if(Math.hypot(X-p[0],Y-p[1])<6||Math.hypot(X-p.at(-2),Y-p.at(-1))<6)continue;
+   let aligned=false;
+   for(let i=2;i<p.length;i+=2){
+    if(abstandSeg(X,Y,p[i-2],p[i-1],p[i],p[i+1])[0]<.35&&
+       Math.abs(Math.sin(k-Math.atan2(p[i+1]-p[i-1],p[i]-p[i-2])))<.14){aligned=true;break}
+   }
+   if(!aligned)continue
+  }
+  const pos=fitBay(X,Y,k);
+  if(pos)return pos
+ }
+}
+let safeParking;
+function parkingPlan(){
+ if(safeParking)return safeParking;
+ const regular=[],lanes=[],front=[];
+ const rows=V5.slots.map(([x,y,k,corso])=>{
+  const p=fitBay(x,y,k);
+  if(p){const row=[...p,k,corso];regular.push(row);return row}
+ });
+ function alternative(x,y,corso){
+  let nearest=null,r2=36*36;
+  for(const q of regular){
+   if(corso!==undefined&&q[3]!==corso)continue;
+   const d=(q[0]-x)**2+(q[1]-y)**2;
+   if(d<r2){r2=d;nearest=q}
+  }
+  return nearest
+ }
+ for(let i=0;i<rows.length;i++)if(!rows[i]){
+  const [x,y,,corso]=V5.slots[i];rows[i]=alternative(x,y,corso)
+ }
+ for(const {c:[x,y],k} of V5.poi_autos){
+  const p=fitBay(x,y,k);
+  front.push(p?[...p,k]:alternative(x,y))
+ }
+ for(const [x,y,k,id] of V5.gassen_slots||[]){
+  const p=fitLane(x,y,k,id);
+  if(p)lanes.push([...p,k,id])
+ }
+ parkingChecks.clear();
+ // Preserve the planned density even where a bay had to be dropped.
+ const laneChance=Math.min(1,DICHTE.gasseAnteil*(V5.gassen_slots?.length||0)/Math.max(1,lanes.length));
+ return safeParking={regular,rows,front,lanes,laneChance}
+}
 function shuffle(list){
  const a=list.slice();
  for(let i=a.length-1;i>0;i--){let j=Math.floor(zufall()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
@@ -685,9 +870,9 @@ function changeParking(){
  const outside=(x,y)=>Math.hypot(x-kam.x,y-kam.y)>Math.max(85,Math.hypot(vw,vh)/kam.z*.65);
  const saved=parker,spare=shuffle(saved.filter(o=>!o.gasse&&outside(o.x,o.y))).slice(0,Math.floor(saved.length*.36));
  if(!spare.length)return;
- const avoid=[...places,...shops,...game.sights,...muenzen,...game.cops,...autos,game.club,R];
+ const avoid=[...places,...shops,...game.sights,...(game.delivery?.post?[game.delivery.post]:[]),...muenzen,...game.cops,...autos,game.club,R];
  const changes=new Map(),placed=[];
- for(const [x,y,k,corso] of shuffle(V5.slots)){
+ for(const [x,y,k,corso] of shuffle(parkingPlan().regular)){
   if(!spare.length)break;
   if(!outside(x,y)||Math.hypot(x-D.start[0],y-D.start[1])<10||lastParked.has(bay(x,y)))continue;
   if(avoid.some(q=>Math.abs(q.x-x)<6&&Math.abs(q.y-y)<6))continue;
@@ -711,18 +896,20 @@ function weltVerteilen(sd){
    parker.some(o=>Math.hypot(o.x-x,o.y-y)<5.5);
  const color=()=>AUTOFARBEN[Math.floor(zufall()*AUTOFARBEN.length)];
  const ohneZ=/[?&]parker=0/.test(optionsQuery);
+ const bays=ohneZ?null:parkingPlan();
  if(!ohneZ){
-  for(const a of shuffle(V5.poi_autos)){
-   if(zufall()<.76&&!occupied(...a.c))parker.push({x:a.c[0],y:a.c[1],k:a.k,farbe:color()})
+  for(const row of shuffle(bays.front)){
+   if(zufall()<.76&&row&&!occupied(row[0],row[1]))parker.push({x:row[0],y:row[1],k:row[2],farbe:color()})
   }
-  for(const [x,y,k,corso] of shuffle(V5.slots)){
-   const chance=6/(corso?DICHTE.corso:DICHTE.sonst);
-   if(zufall()<chance&&!occupied(x,y))parker.push({x,y,k,farbe:color(),corso:!!corso})
+  for(const row of shuffle(bays.rows)){
+   const r=zufall();if(!row)continue;
+   const [x,y,k,corso]=row,chance=6/(corso?DICHTE.corso:DICHTE.sonst);
+   if(r<chance&&!occupied(x,y))parker.push({x,y,k,farbe:color(),corso:!!corso})
   }
  }
  const gesperrt=new Set();let abgelehnt=0;
- for(const [x,y,k,kante] of ohneZ?[]:shuffle(V5.gassen_slots||[])){
-   if(zufall()>=DICHTE.gasseAnteil||gesperrt.has(kante)||occupied(x,y))continue;
+ for(const [x,y,k,kante] of ohneZ?[]:shuffle(bays.lanes)){
+   if(zufall()>=bays.laneChance||gesperrt.has(kante)||occupied(x,y))continue;
    gesperrt.add(kante);
    if(alleZieleErreichbar(gesperrt))parker.push({x,y,k,farbe:color(),kante,gasse:true});
    else{gesperrt.delete(kante);abgelehnt++}
@@ -746,12 +933,42 @@ spiel.menschenNeu = () => menschKollBauen(); // nur Test: nach Änderung von spi
 // Kreis (Roller) gegen gedrehtes Rechteck: nächster Punkt
 function rechteckPunkt(o, x, y, hl, hb) { const c = Math.cos(o.k), s = Math.sin(o.k), dx = x - o.x, dy = y - o.y; const u = dx * c + dy * s, v = -dx * s + dy * c; const cu = Math.max(-hl, Math.min(hl, u)), cv2 = Math.max(-hb, Math.min(hb, v)); return [o.x + cu * c - cv2 * s, o.y + cu * s + cv2 * c, Math.abs(u) <= hl && Math.abs(v) <= hb]; }
 let hindNx = 0, hindNy = 0; // V6.1 Korr. 13:49: Summe der Stoßnormalen von Parkern, Personen, KI-Autos und Rand (für das Anlegen wie an einer Wand)
+// Evaluate contacts before resolving the impulse. One impact can touch several
+// building segments or vehicles, but it can take at most one life per step.
+const frontalSpeed=10/3.6;
+function frontalImpact(type,nx,ny,otherNormal=0){
+  if(game.hit||game.screen!=='run')return;
+  const toward=-(R.vx*nx+R.vy*ny);
+  if(toward<frontalSpeed||toward+otherNormal<frontalSpeed)return;
+  // Both the front wheel and actual motion must point into the obstacle.
+  // This excludes reverse manoeuvres, side swipes and being pushed from behind.
+  if(toward<Math.SQRT1_2*Math.hypot(R.vx,R.vy)||
+    -(Math.cos(R.kurs)*nx+Math.sin(R.kurs)*ny)<Math.SQRT1_2)return;
+  game.hit=true;game.impact={type,nx,ny}
+}
 function hindernisKollision() {
   let getroffen = false;
   for (const i of ausGitter(gitterPark, R.x - 3, R.y - 3, R.x + 3, R.y + 3)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny);
     if (d < ROLLER_R || innen) { if (innen || d < 1e-6) { const c = Math.cos(o.k + Math.PI / 2), s = Math.sin(o.k + Math.PI / 2); const sg = ((R.x - o.x) * c + (R.y - o.y) * s) >= 0 ? 1 : -1; nx = c * sg; ny = s * sg; d = 0; } else { nx /= d; ny /= d; }
+      frontalImpact('parked',nx,ny);
       const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } hindNx += nx; hindNy += ny; getroffen = true; } }
-  for (const [ax, ay, bx, by] of menschKoll) { if (Math.abs(R.x - ax) > 4 && Math.abs(R.x - bx) > 4 || Math.abs(R.y - ay) > 4 && Math.abs(R.y - by) > 4) continue; const [d0, qx, qy] = abstandSeg(R.x, R.y, ax, ay, bx, by); if (d0 < ROLLER_R + .7 && d0 > 1e-6) {if(Math.hypot(R.vx,R.vy)>2.7) game.hit=true; const nx = (R.x - qx) / d0, ny = (R.y - qy) / d0; R.x = qx + nx * (ROLLER_R + .7); R.y = qy + ny * (ROLLER_R + .7); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; } hindNx += nx; hindNy += ny; getroffen = true; } }
+  for(const [ax,ay,bx,by] of menschKoll){
+    if(Math.abs(R.x-ax)>4&&Math.abs(R.x-bx)>4||Math.abs(R.y-ay)>4&&Math.abs(R.y-by)>4)continue;
+    const [d,qx,qy]=abstandSeg(R.x,R.y,ax,ay,bx,by);
+    if(d>=ROLLER_R+.7)continue;
+    // The lines linking bystanders to each other or a wall only prevent trapping.
+    // Count a hit on the actual person using the closing speed, not sliding speed.
+    let nx=R.x-qx,ny=R.y-qy;
+    if(d<1e-6){
+      const speed=Math.hypot(R.vx,R.vy);
+      nx=speed?-R.vx/speed:1;ny=speed?-R.vy/speed:0
+    }else{nx/=d;ny/=d}
+    const vn=R.vx*nx+R.vy*ny;
+    if(ax===bx&&ay===by)frontalImpact('person',nx,ny);
+    R.x=qx+nx*(ROLLER_R+.705);R.y=qy+ny*(ROLLER_R+.705);
+    if(vn<0){R.vx-=vn*nx;R.vy-=vn*ny}
+    hindNx+=nx;hindNy+=ny;getroffen=true
+  }
   for(const [x,y,a,r] of VITA.spots){
    if(Math.abs(x-R.x)>2.5||Math.abs(y-R.y)>2.5)continue;
    const d=Math.hypot(R.x-x,R.y-y),t=r+ROLLER_R-.1;
@@ -990,7 +1207,14 @@ function muenzenVerteilen() {
   const gesehen = fahrFlut();
   const frei = [];
   for (const q of muenzeKand) { if (q.e >= 0 && !kantenOk[q.e]) continue; if (inParkerFlache(q.x,q.y,MUENZE.abParker)||inPersonenFlache(q.x,q.y,MUENZE.abMensch-1.05))continue; if (!fahrErreicht(gesehen, q.x, q.y)) continue; if (Math.hypot(q.x - D.start[0], q.y - D.start[1]) < MUENZE.abStart) continue; frei.push(q); }
-  fahrG.ok=gesehen; fahrG.frei=frei;fahrG.reserve=frei; const distStart = (q) => Math.hypot(q.x - D.start[0], q.y - D.start[1]);
+  fahrG.ok=gesehen; fahrG.frei=frei;fahrG.reserve=frei;
+  const bins=fahrG.coinBins=new Map();
+  for(const v of frei){
+    const key=Math.floor(v.x/8)*4096+Math.floor(v.y/8);
+    if(!bins.has(key))bins.set(key,[]);
+    bins.get(key).push(v)
+  }
+  const distStart = (q) => Math.hypot(q.x - D.start[0], q.y - D.start[1]);
   const wahl = [];
   // Eine Münze in 8–35 m auf der Startstraße, damit die erste Fahrt eine Münze zeigt [A]; der Rest kommt aus dem gemischten Topf.
   const nah = frei.filter((q) => { const d = distStart(q); return d >= 8 && d <= 35; }).sort((a, b) => distStart(a) - distStart(b));
@@ -1067,57 +1291,109 @@ const LENK_RATE = 4.5;           // rad/s, wie schnell der Lenker einschlägt [A
 function lenkGrenze(v) { v = Math.abs(v); const max = v < 1.6 ? LENK_SCHRITT : v < 2.6 ? LENK_SCHRITT + (LENK_MAX - LENK_SCHRITT) * (v - 1.6) : LENK_MAX; return Math.min(max, Math.atan(RADSTAND * QUER_MAX / Math.max(.01, v * v))); }
 spiel.lenkGrenze = lenkGrenze;
 // V2 (R6): Touch nur per Stick. Stick-Richtung = Fahrtrichtung (Bildschirm = Karte, Norden oben), Ausschlag = Tempo, loslassen = zügig ausrollen [A].
+// Motorino S1. Schub und Abkühlung laufen in Spielzeit. Ein Knopfdruck
+// kann genau einmal Schub auslösen, auch bei Dauerdruck oder Pause.
+const BOOST_TIME=3,COOL_TIME=7;
+function useBoost(){
+ if(!game.armed||game.boost>0||game.cool>0||!ton.aufheulen)return;
+ game.armed=false;game.boost=BOOST_TIME;
+ if(!game.free){
+  const max=game.heat>=3;
+  game.heat=Math.min(3,game.heat+1);
+  game.spawnAt=Math.min(game.spawnAt,game.elapsed+1);
+  if(game.race)game.race.waiting.spawn=Math.min(1,game.race.waiting.spawn);
+  game.hunt=0;
+  note(max?tr("Turbo · Volle Fahndung","Boost · Max wanted level","Turbo · Ricerca massima"):tr("Turbo · Fahndung +1","Boost · Wanted +1","Turbo · Ricerca +1"),1.8);
+ }else note(tr('Turbo · Freie Fahrt','Boost · Free ride','Turbo · Giro libero'),1.4);
+ boostUI()
+}
+function boostTick(dt){
+ if(game.boost>0){
+  game.boost-=dt;
+  if(game.boost<1e-8){game.boost=0;game.cool=COOL_TIME}
+ }else if(game.cool>0){
+  game.cool=Math.max(0,game.cool-dt);if(game.cool<1e-8)game.cool=0
+ }
+}
+function boostUI(){
+ const k=$('aufheulen'),on=game.boost>0,cooling=game.cool>0;
+ const name=tr('Motor aufheulen','Rev the engine','Sgasa');
+ const state=on?tr('Turbo','Boost','Turbo')+' +20%':cooling?Math.ceil(game.cool)+' s':'';
+ if(state!==game.boostLabel||game.boostFree!==game.free){
+  game.boostLabel=state;game.boostFree=game.free;
+  k.classList.toggle('boost',on);k.classList.toggle('cooling',cooling);
+  k.setAttribute('data-state',state);
+  const title=name+' (H) · '+(state||tr('Turbo beim Gasgeben','Boost under throttle','Turbo accelerando')+(game.free?'':tr(' · Fahndung +1',' · Wanted +1',' · Ricerca +1')));
+  k.title=title;k.setAttribute('aria-label',title)
+ }
+ if(on||cooling)k.style.setProperty('--charge',Math.round(100*(on?game.boost/BOOST_TIME:1-game.cool/COOL_TIME))+'%')
+}
 // Tastatur (Desktop) bleibt klassisch: Pfeil hoch/W Gas, runter/S Bremse bzw. rückwärts, links/rechts lenken, Leertaste Bremse.
 function physik(dt) {
-  const k = eingabe.tasten; R.stickDiff = null;
+  const k = eingabe.tasten,previousTurn=R.stickDiff; R.stickDiff = null;
   const fx0 = Math.cos(R.kurs), fy0 = Math.sin(R.kurs);
-  let vf = R.vx * fx0 + R.vy * fy0; let vl = -R.vx * fy0 + R.vy * fx0;
+  const initialSpeed=R.vx*fx0+R.vy*fy0;
+  let vf = initialSpeed, vl = -R.vx * fy0 + R.vy * fx0;
   strasseAktualisieren();
   R.slope+=(climb(R.x,R.y,R.kurs)-R.slope)*(1-Math.exp(-4*dt));
   const perk=game.race?null:game.perk;
-  const vmax=(R.aufStrasse?hillLimit(perk===5&&R.slope>0?R.slope*.58:R.slope,game.extra):7)*(perk===0?1.14:perk===1?.83:perk===4?.9:1);
-  const accel=(1+game.extra*.1)*(perk===0?1.32:perk===2?.8:perk===5?1.22:1);
-  const brakeFactor=perk===0?.73:perk===1?1.35:1;   // V4: ~59 km/h auf Straßen (V3: 13,5 m/s ≈ 49 km/h), ~25 km/h abseits
   const m = Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY));
   const tastatur = k.size > 0;
+  const forward=tastatur?k.has('up')&&!k.has('brake')&&!k.has('down'):eingabe.stickAn&&m>.25&&eingabe.stickX*fx0+eingabe.stickY*fy0>.14;
+  if(forward&&vf>=-.3&&R.aufStrasse)useBoost();
+  const top=game.boost>0&&R.aufStrasse;
+  const vmax=(top?1.2:1)*(R.aufStrasse?hillLimit(perk===5&&R.slope>0?R.slope*.58:R.slope,game.extra):7)*(perk===0?1.14:perk===1?.83:perk===4?.9:1);
+  const accel=(top?1.55:1)*(1+game.extra*.1)*(perk===0?1.32:perk===2?.8:perk===5?1.22:1);
+  const brakeFactor=perk===0?.73:perk===1?1.35:1;   // V4: ~59 km/h auf Straßen (V3: 13,5 m/s ≈ 49 km/h), ~25 km/h abseits
   const grenze = Math.min(LENK_SCHRITT,lenkGrenze(vf)*(1+game.grip*.13)*(perk===1?1.19:perk===5||perk===3&&game.free?.85:1));
   let deltaSoll = 0;
-  if (!tastatur && eingabe.stickAn && m > .18) {
-    const ziel = Math.atan2(eingabe.stickY, eingabe.stickX), diff = wrap(ziel - R.kurs);
-    deltaSoll = Math.max(-grenze, Math.min(grenze, diff * 1.8));               // Lenker zeigt Richtung Stick, bis zum Anschlag
-    const ausschlag = (m - .18) / .82;
-    let vZiel = ausschlag * vmax * (Math.abs(diff) > 1.9 ? .25 : 1 - .45 * Math.abs(diff) / 1.9);
-    if (Math.abs(diff) > 1.2) vZiel = Math.min(vZiel, 3.2);                     // zum Wenden abbremsen wie ein Fahrer (~11 km/h) [A]
-    if (Math.abs(diff) > 2.2) vZiel = Math.min(vZiel, 1.5);                     // Kehrtwende: Schritttempo, voller Einschlag (~5 km/h) [A]
-    R.wendet = Math.abs(diff) > .9; R.stickDiff = diff;
-    if (vf < vZiel) vf += (vf < 4 ? 7 : vf < 13.5 ? 4.6 : 3.2)*accel * dt; else vf -= Math.min(vf - vZiel, (9+game.grip*2+(Math.abs(diff)>.76?4:0)) * dt);
-    R.lenk = Math.max(-1, Math.min(1, diff * 2));
+  const stickActive=!tastatur&&eingabe.stickAn&&m>.18;
+  if (stickActive) {
+    let diff=wrap(Math.atan2(eingabe.stickY,eingabe.stickX)-R.kurs);
+    // Keep the side of a U-turn when thumb jitter crosses the ±180° seam.
+    if(Math.abs(diff)>Math.PI-.14&&Math.abs(previousTurn)>Math.PI-.32)
+      diff=Math.sign(previousTurn)*Math.abs(diff);
+    const angle=Math.abs(diff),throttle=(m-.18)/.82;
+    deltaSoll=clamp(diff*1.8,-grenze,grenze);
+    // Stay in the tight steering range until the scooter points into the exit.
+    // The cubic curve removes the throttle jumps at the old angle thresholds.
+    const exit=clamp((1.66-angle)/1.26,0,1);
+    const vZiel=Math.min(throttle*vmax*(1-.45*Math.min(1,angle/1.9)),1.5+(Math.max(24,vmax)-1.5)*exit**3);
+    R.wendet=angle>.9;R.stickDiff=diff;
+    const pull=(vf<4?7:vf<13.5?4.6:3.2)*accel;
+    const brake=(9+game.grip*2+5*clamp((angle-.47)/.58,0,1))*brakeFactor;
+    vf+=clamp(vZiel-vf,-brake*dt,pull*dt);
+    R.lenk=clamp(diff*2,-1,1);
   } else if (tastatur) {
     R.wendet = false;
     const gas = k.has('up') ? 1 : 0, bremse = k.has('down') || k.has('brake') ? 1 : 0;
     const lenkSoll = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
     R.lenk += (lenkSoll - R.lenk) * Math.min(1, dt * 10);
     if (gas > 0 && vf >= -0.3) vf += gas * (vf < 4 ? 6.5 : vf < 13.5 ? 4.2 : 3.0)*accel * (vf < vmax ? 1 : -0.6) * dt;
-    if (bremse > 0) { if (vf > 0.3) vf -= bremse * (13+game.grip*2)*brakeFactor * dt; else if (vf > -3 && !k.has('brake')) vf -= 2.5 * dt; }
-    if (gas > 0 && vf < -0.3) vf += 10 * dt;
+    if (k.has('brake')) vf-=Math.sign(vf)*Math.min(Math.abs(vf),(13+game.grip*2)*brakeFactor*dt);
+    else if (bremse > 0) { if (vf > 0.3) vf -= (13+game.grip*2)*brakeFactor * dt; else if (vf > -3) vf -= 2.5 * dt; }
+    if (!k.has('brake') && gas > 0 && vf < -0.3) vf += 10 * dt;
     deltaSoll = grenze * R.lenk;
-  } else { // nichts gedrückt: zügig ausrollen, Lenker geht langsam zurück
+  } else { // Loslassen richtet das Vorderrad auf und bremst bei hohem Tempo stärker.
     R.wendet = false;
     R.lenk *= Math.max(0, 1 - dt * 8);
-    deltaSoll = R.delta * Math.max(0, 1 - dt * 3);
-    vf -= Math.sign(vf) * Math.min(Math.abs(vf), 4.5 * brakeFactor * dt);
+    deltaSoll=R.delta*Math.exp(-dt*11);
+    const drag=4.5+Math.min(5,Math.abs(vf)*.52);
+    vf-=Math.sign(vf)*Math.min(Math.abs(vf),drag*brakeFactor*dt);
   }
   if (game.assist && vf>3 && R.aufStrasse) {
    // Leichte Zentrierung nur bei fast parallelem Kurs, keine automatische Abbiegewahl
-   if((eingabe.stickAn && Math.abs(R.stickDiff)<.26) || (k.has('up')&&!k.has('left')&&!k.has('right'))){
+   if((stickActive && Math.abs(R.stickDiff)<.26) || (k.has('up')&&!k.has('left')&&!k.has('right'))){
     const aim=roadAim(); if(aim!=null)deltaSoll=clamp(deltaSoll*.45+aim*.62,-grenze,grenze);
    }
-   if(eingabe.stickAn && Math.abs(R.stickDiff)>.54 && vf>7)vf-=dt*4;
+   if(stickActive && Math.abs(R.stickDiff)>.54 && vf>7)vf-=dt*4;
   }
   R.delta += Math.max(-LENK_RATE * dt, Math.min(LENK_RATE * dt, deltaSoll - R.delta));
   R.delta = Math.max(-LENK_SCHRITT, Math.min(LENK_SCHRITT, R.delta));
   // Hangabtrieb und Ausrollen, identisch am Stick und an der Tastatur.
-  const roll=R.slope<0&&!eingabe.stickAn&&!k.has('up')?5:9.2;
+  R.brakeGlow=initialSpeed>.6&&initialSpeed-vf>3.5*dt ? .1 : Math.max(0,(R.brakeGlow||0)-dt);
+  R.braking=vf>0&&R.brakeGlow>0;
+  const roll=R.slope<0&&!stickActive&&!k.has('up')?5:9.2;
   vf-=roll*R.slope*Math.min(1,Math.abs(vf))*dt;
   if(vf>vmax)vf-=Math.min(vf-vmax,(2.3+Math.max(0,R.slope)*9)*dt);
   vf -= vf * (R.aufStrasse ? 0.12 : 0.9) * dt + Math.sign(vf) * Math.min(Math.abs(vf), (R.aufStrasse ? 0.35 : 1.2) * dt);
@@ -1127,7 +1403,8 @@ function physik(dt) {
   R.vx = nx * vf - ny * vl; R.vy = ny * vf + nx * vl;
   R.vorX = R.x; R.vorY = R.y; R.x += R.vx * dt; R.y += R.vy * dt;
   kollision(dt); R.v = R.vx * Math.cos(R.kurs) + R.vy * Math.sin(R.kurs);
-  muenzenTick(dt);tickGame(dt);
+  if(!game.hit||game.grace>0||game.free)muenzenTick(dt);
+  tickGame(dt);
 }
 function inPassage(x, y) { for (const t of passagen) for (let k = 0; k < t.p.length - 2; k += 2) if (abstandSeg(x, y, t.p[k], t.p[k + 1], t.p[k + 2], t.p[k + 3])[0] < t.b / 2 + .8) return true; return false; }
 // V2 (R1): Wand-Gleiten. Nur der Anteil in die Wand wird entfernt (kaum Abprall), der Anteil entlang der Wand bleibt fast ganz erhalten;
@@ -1157,6 +1434,7 @@ function kollision(dt = 1 / 60) {
     getroffen = true;
     let nx = beste.cx - beste.qx, ny = beste.cy - beste.qy; let l = Math.hypot(nx, ny) || 1e-6; nx /= l; ny /= l;
     if (beste.innen) { nx = -nx; ny = -ny; }
+    frontalImpact('wall',nx,ny);
     const tief = beste.tief;
     R.x += nx * (tief + 0.005); R.y += ny * (tief + 0.005);
     const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.05 * nx; R.vy -= vn * 1.05 * ny; R.vx *= .995; R.vy *= .995; }
@@ -1167,10 +1445,52 @@ function kollision(dt = 1 / 60) {
       if (rest) { R.x = R.vorX; R.y = R.vorY; R.vx *= .2; R.vy *= .2; }
     }
   }
-  for (const a of autos) { if (a.typ !== 'roller') { if (Math.abs(R.x - a.x) > 3 || Math.abs(R.y - a.y) > 3) continue; const [qx, qy, innen] = rechteckPunkt({ x: a.x, y: a.y, k: a.kurs }, R.x, R.y, 1.95, .85); let nx = R.x - qx, ny = R.y - qy, d = Math.hypot(nx, ny); if (!(innen || d < ROLLER_R)) continue;
-      if (innen || d < 1e-6) { const c = Math.cos(a.kurs + Math.PI / 2), s2 = Math.sin(a.kurs + Math.PI / 2); const sg = ((R.x - a.x) * c + (R.y - a.y) * s2) >= 0 ? 1 : -1; nx = c * sg; ny = s2 * sg; d = 0; } else { nx /= d; ny /= d; }
-      const tief = innen ? ROLLER_R + .85 : ROLLER_R - d; R.x += nx * (tief + .005); R.y += ny * (tief + .005); const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } hindNx += nx; hindNy += ny; getroffen = true; continue; }
-    const dx = R.x - a.x, dy = R.y - a.y, d = Math.hypot(dx, dy), rk = 1.0; if (d < rk) { const nx = dx / (d || 1), ny = dy / (d || 1); R.x = a.x + nx * rk; R.y = a.y + ny * rk; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * 1.3 * nx; R.vy -= vn * 1.3 * ny; } hindNx += nx; hindNy += ny; getroffen = true; } }
+  for(const a of autos){
+    const dx=R.x-a.x,dy=R.y-a.y;
+    if(Math.abs(dx)>3||Math.abs(dy)>3)continue;
+    let nx,ny,depth;
+    if(a.typ==='roller'){
+      const d=Math.hypot(dx,dy);
+      if(d>=1)continue;
+      nx=d?dx/d:-Math.sin(a.kurs);ny=d?dy/d:Math.cos(a.kurs);depth=1-d
+    }else{
+      const [qx,qy,inside]=rechteckPunkt({x:a.x,y:a.y,k:a.kurs},R.x,R.y,1.95,.85);
+      const d=Math.hypot(R.x-qx,R.y-qy);
+      if(!inside&&d>=ROLLER_R)continue;
+      if(inside||d<1e-6){
+        // A vehicle can turn across the rider at a junction. Exit by the nearest edge.
+        const c=Math.cos(a.kurs),s=Math.sin(a.kurs),u=dx*c+dy*s,v=dy*c-dx*s;
+        const front=1.95-Math.abs(u),side=.85-Math.abs(v);
+        if(front<side){nx=u<0?-c:c;ny=u<0?-s:s}
+        else {nx=v<0?s:-s;ny=v<0?-c:c}
+        depth=ROLLER_R+Math.min(front,side)
+      }else{
+        nx=(R.x-qx)/d;ny=(R.y-qy)/d;depth=ROLLER_R-d
+      }
+    }
+    R.x+=nx*(depth+.005);R.y+=ny*(depth+.005);
+    // Keep motion along the bodywork. If following, lose only the closing speed.
+    // Head-on contacts rebound by at most 0.9 m/s, even against oncoming traffic.
+    const vn=R.vx*nx+R.vy*ny;
+    const otherNormal=(a.v||0)*(Math.cos(a.kurs)*nx+Math.sin(a.kurs)*ny);
+    frontalImpact(a.typ==='roller'?'scooter':'car',nx,ny,otherNormal);
+    const traffic=Math.min(0,otherNormal);
+    const closing=traffic-vn;
+    if(closing>0){
+      const impulse=closing+clamp((closing-2.7)*.09,0,.9);
+      R.vx+=impulse*nx;R.vy+=impulse*ny
+    }
+    hindNx+=nx;hindNy+=ny;getroffen=true
+  }
+  // The rival runs on a separate course, outside the regular traffic array.
+  // Leave room to overtake where the two lanes merge before the finish.
+  if(game.race&&!game.hit){
+    const a=game.race.other,d=dist(a,R);
+    if(d>1e-6&&d<1){
+      const nx=(R.x-a.x)/d,ny=(R.y-a.y)/d;
+      frontalImpact('scooter',nx,ny,game.race.speed*(Math.cos(a.kurs)*nx+Math.sin(a.kurs)*ny))
+    }
+  }
   if (hindernisKollision()) getroffen = true;
   // V6.1 Korr. 13:49: Anlegen auch an Personen, Parker, KI-Autos und Rand (vorher nur an Häusern; frontal an einer Person/einem Parker blieb der Roller kleben)
   wandNx += hindNx; wandNy += hindNy;
@@ -1226,34 +1546,198 @@ function autosStart() {
   for(let i=autos.length-1;i>=0;i--)if(Math.hypot(autos[i].x-D.start[0],autos[i].y-D.start[1])<14||inParkerFlache(autos[i].x,autos[i].y,1.1))autos.splice(i,1);
   // keine zwei Fahrzeuge übereinander beim Start
   for (let i = autos.length - 1; i >= 0; i--) for (let j = 0; j < i; j++) if (Math.hypot(autos[i].x - autos[j].x, autos[i].y - autos[j].y) < 6) { autos.splice(i, 1); break; }
+  autos.forEach((a,rank)=>{
+   a.rank=rank;a.crossings=0;
+   // The short-lived neighbour cache contains references to other cars.
+   // Keep those links out of the serializable spiel.autos diagnostics.
+   Object.defineProperties(a,{near:{writable:true},parking:{writable:true},parkNear:{writable:true}});
+   a.half=a.typ==='roller'?1.02:1.955;a.side=a.typ==='roller'?.44:.855
+  });
 }
-function autoPos(a) {
-  const e = D.graph.kanten[a.e]; const p = e.p; let s = a.rueck ? e.len - a.t : a.t;
-  for (let k = 0; k < p.length - 2; k += 2) { const l = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); if (s <= l || k === p.length - 4) { const f = l ? Math.min(1, s / l) : 0; let dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1]; if (a.rueck) { dx = -dx; dy = -dy; } const kurs = Math.atan2(dy, dx); const versatz = V5.verkehr[a.e] === 2 ? (a.vs ?? .3) : Math.min(1.4, e.w / 4) * (a.typ === 'roller' ? 1.25 : 1); // Corso einspurig: mittig, nur beim Begegnen rechts [A]
-      a.x = p[k] + (p[k + 2] - p[k]) * f - Math.sin(kurs) * -versatz; a.y = p[k + 1] + (p[k + 3] - p[k + 1]) * f + Math.cos(kurs) * -versatz; a.kursZiel = kurs;
-      let dk = kurs - a.kurs; while (dk > Math.PI) dk -= 2 * Math.PI; while (dk < -Math.PI) dk += 2 * Math.PI; a.kurs += dk * .25; return; } s -= l; }
+function autoLane(a,edge){
+ // +Y shows south. Travelling east, the right lane is *below* the centre line.
+ return edge.ok===2?(a.passing>0?1.13:.30):Math.min(1.38,edge.w/4)*(a.typ==='roller'?1.15:1)
+}
+function autoPos(a,dt=0) {
+ const e=D.graph.kanten[a.e],p=e.p;
+ let s=a.rueck?e.len-a.t:a.t;
+ for(let k=0;k<p.length-2;k+=2){
+  const u=p[k+2]-p[k],v=p[k+3]-p[k+1],l=Math.sqrt(u*u+v*v);
+  if(s>l&&k<p.length-4){s-=l;continue}
+  const f=l?clamp(s/l,0,1):0,course=a.rueck?Math.atan2(-v,-u):Math.atan2(v,u);
+  if(!dt){
+   a.vs=autoLane(a,e);a.kurs=course;a.passing=a.blink=a.turn=0;a.braking=false;
+  }
+  let aim=course;
+  if(a.pivot){
+   // Semicircle about a fixed point on the centre line, including the lateral transfer.
+   aim=a.pivot.start-a.pivot.angle
+  }else if(dt){
+   const ahead=a.rueck?s:l-s, j=a.rueck?k-2:k+2;
+   let to;
+   if(j>=0&&j<p.length-2){
+    const x=p[j+2]-p[j],y=p[j+3]-p[j+1];
+    to=a.rueck?Math.atan2(-y,-x):Math.atan2(y,x);
+   }else if(a.route&&!a.route.reverse)to=a.route.heading;
+   if(to!=null&&ahead<2.2)aim+=wrap(to-course)*.5*(1-ahead/2.2);
+   a.vs+=clamp(autoLane(a,e)-a.vs,-dt*1.35,dt*1.35)
+  }
+  a.kursZiel=aim;
+  a.kurs=dt?wrap(a.kurs+clamp(wrap(aim-a.kurs),-dt*2.7,dt*2.7)):course;
+  a.c=Math.cos(a.kurs);a.s=Math.sin(a.kurs);
+  a.x=p[k]+f*u-a.s*a.vs;a.y=p[k+1]+f*v+a.c*a.vs;
+  return
+ }
+}
+// Pick the next street before reaching the junction. Traffic randomness is local,
+// so the frame rate and the number of cars have no effect on future deliveries.
+function autoRoute(a,e){
+ const node=a.rueck?e.a:e.b,edges=D.graph.kanten;
+ const key=(spiel.seed%65537)*89+a.rank*319+(a.crossings++)*107;
+ let options=nachbarn[node].filter(i=>i!==a.e);
+ if(a.corso&&hash(key)<.85){
+  const main=options.filter(i=>edges[i].ok===2);if(main.length)options=main
+ }
+ const id=options.length?options[Math.min(options.length-1,Math.floor(hash(key+187)*options.length))]:a.e;
+ const r=edges[id],rev=r.b===node&&r.a!==node,p=r.p,k=rev?p.length-2:0,j=rev?k-2:k+2;
+ const heading=Math.atan2(p[j+1]-p[k+1],p[j]-p[k]);
+ const delta=id===a.e?-Math.PI:wrap(heading-a.kurs);
+ return {id,rev,heading,reverse:id===a.e,turn:Math.abs(delta)>.46?Math.sign(delta):0,angle:Math.abs(delta)}
+}
+function autoHits(a,b){
+ const dx=b.x-a.x,dy=b.y-a.y;if(Math.abs(dx)>4.4||Math.abs(dy)>4.4)return false;
+ const c=b.c??Math.cos(b.k),s=b.s??Math.sin(b.k),half=b.half??1.95,side=b.side??.85;
+ const u=Math.abs(a.c*c+a.s*s),v=Math.abs(a.c*s-a.s*c);
+ return Math.abs(a.c*dx+a.s*dy)<a.half+u*half+v*side &&
+        Math.abs(a.c*dy-a.s*dx)<a.side+u*side+v*half &&
+        Math.abs(c*dx+s*dy)<half+u*a.half+v*a.side &&
+        Math.abs(c*dy-s*dx)<side+u*a.side+v*a.half
 }
 function autosBewegen(dt) {
-  const G = D.graph;
-  for (const a of autos) {
-    const vor = a.typ === 'roller' ? 2.6 : 4.0, vorneX = a.x + Math.cos(a.kurs) * vor, vorneY = a.y + Math.sin(a.kurs) * vor;
-    const spieler = Math.hypot(R.x - vorneX, R.y - vorneY) < 3.0 || Math.hypot(R.x - (a.x + Math.cos(a.kurs) * vor * 2), R.y - (a.y + Math.sin(a.kurs) * vor * 2)) < 2.4 && Math.abs(wrap(a.kurs - Math.atan2(R.y - a.y, R.x - a.x))) < .5;
-    let blockiert = spieler;
-    for (const b of autos) if (b !== a && Math.abs(b.x-vorneX)<2.6 && Math.abs(b.y-vorneY)<2.6 && Math.hypot(b.x - vorneX, b.y - vorneY) < (b.typ === 'roller' ? 1.8 : 2.6) && Math.abs(wrap(b.kurs - a.kurs)) < 2.2) blockiert = true;
-    for (const i of ausGitter(gitterPark, vorneX - 2, vorneY - 2, vorneX + 2, vorneY + 2)) { const o = parker[i]; const [qx, qy, innen] = rechteckPunkt(o, vorneX, vorneY, 1.95, .85); if (innen || Math.hypot(qx - vorneX, qy - vorneY) < .9) blockiert = true; }
-    // Corso (t947u, OSM ohne oneway): eine Spur. Gegenverkehr in < 18 m: beide rechts ran und langsam; zu eng -> das Fahrzeug mit höherer Nummer wartet [A]
-    let ausweichen = false;
-    if (V5.verkehr[a.e] === 2) for (const b of autos) { if (b === a) continue; if(Math.abs(b.x-a.x)>20||Math.abs(b.y-a.y)>20)continue;const dx = b.x - a.x, dy = b.y - a.y, vorn = dx * Math.cos(a.kurs) + dy * Math.sin(a.kurs); if (vorn > 0 && vorn < 18 && Math.abs(wrap(b.kurs - a.kurs)) > 2.2 && Math.abs(-dx * Math.sin(a.kurs) + dy * Math.cos(a.kurs)) < 4) { ausweichen = true; if (vorn < 7 && Math.abs(-dx * Math.sin(a.kurs) + dy * Math.cos(a.kurs)) < (a.typ === 'roller' || b.typ === 'roller' ? 1.3 : 1.9) && autos.indexOf(a) > autos.indexOf(b)) blockiert = true; } }
-    a.vs = (a.vs ?? .3) + ((ausweichen ? 1.05 : .3) - (a.vs ?? .3)) * Math.min(1, dt * 2.5);
-    a.v += ((blockiert ? 0 : ausweichen ? Math.min(a.vmax, 2.5) : a.vmax) - a.v) * Math.min(1, dt * (blockiert ? 6 : 1.2));
-    if (blockiert && !spieler) { a.blockSeit += dt; if (a.blockSeit > 8) { a.rueck = !a.rueck; a.t = Math.max(0, G.kanten[a.e].len - a.t); a.blockSeit = 0; spiel.verkehrWenden = (spiel.verkehrWenden || 0) + 1; } } else if (!blockiert) a.blockSeit = 0;
-    a.t += a.v * dt; const e = G.kanten[a.e];
-    if (a.t >= e.len) { const knoten = a.rueck ? e.a : e.b; let opts = nachbarn[knoten].filter((i) => i !== a.e); if (!opts.length) opts = [a.e];
-      // Corso-Fahrzeuge bleiben bevorzugt auf dem Corso (Dichte) [A]
-      let wahl = opts; if (a.corso) { const c = opts.filter((i) => G.kanten[i].ok === 2); if (c.length && Math.random() < .85) wahl = c; }
-      const ni = wahl[Math.floor(Math.random() * wahl.length)]; const ne = G.kanten[ni]; a.e = ni; a.rueck = ne.b === knoten && ne.a !== knoten; a.t = 0; }
-    autoPos(a);
+ const G=D.graph;
+ for(const a of autos){
+  // At most a few metres change during this short, staggered cache interval.
+  if(!a.near||a.fleet!==autos.length||a.parking!==parker||(a.seeNext-=dt)<=0){
+   const initial=!a.near;
+   a.seeNext=initial?.03+a.rank%8*.017:.14;a.fleet=autos.length;a.parking=parker;
+   const near=a.near??=[];near.length=0;
+   for(const b of autos)if(a!==b&&Math.abs(a.x-b.x)<25&&Math.abs(a.y-b.y)<25)near.push(b);
+   a.parkNear=ausGitter(gitterPark,a.x-15,a.y-15,a.x+15,a.y+15)
   }
+  const e=G.kanten[a.e],left=e.len-a.t,c=a.c,s=a.s,roller=a.typ==='roller';
+  if(!a.route&&left<14&&!a.pivot)a.route=autoRoute(a,e);
+  const route=a.route;
+  if(a.blink>0)a.blink-=dt;
+  if(a.pivot)a.turn=-1;
+  else if(route&&left<11)a.turn=route.turn;
+  else if(a.blink<=0)a.turn=0;
+  let target=a.vmax;
+  if(route&&route.angle>.46){
+   const bend=route.reverse?1.5:Math.max(3,6.6-1.8*route.angle);
+   target=Math.min(target,Math.sqrt(bend*bend+9*Math.max(0,left-2.25)))
+  }
+  let waiting=false;
+  // Speed relative to the available stopping distance, including space for a scooter.
+  function yieldAt(gap,speed=0){
+   if(gap<.15&&speed<.1)waiting=true;
+   target=Math.min(target,Math.max(0,speed+1.6*gap),Math.sqrt(speed*speed+13*Math.max(0,gap)))
+  }
+  const px=R.x-a.x,py=R.y-a.y,front=px*c+py*s;
+  const player=front>0&&front<11&&Math.abs(py*c-px*s)<a.side+1.07;
+  if(player)yieldAt(front-a.half-2.35);
+  for(const cop of game.cops){
+   const dx=cop.x-a.x,dy=cop.y-a.y,u=dx*c+dy*s;
+   if(u>0&&u<11&&Math.abs(dy*c-dx*s)<a.side+.83)yieldAt(u-a.half-1.42)
+  }
+  a.passing=Math.max(0,a.passing-dt);
+  for(const b of a.near){
+   const dx=b.x-a.x,dy=b.y-a.y,u=dx*c+dy*s,v=dy*c-dx*s;
+   const parallel=c*b.c+s*b.s;
+   // At bends and junctions two cars cannot sweep through the same point.
+   // Keep the approach clear until the first vehicle has crossed the node.
+   if(left<12&&!route?.reverse&&a.e!==b.e&&u>-.5&&parallel<.82){
+    const node=a.rueck?e.a:e.b,ne=G.kanten[b.e],before=(b.rueck?ne.a:ne.b)===node;
+    const after=(b.rueck?ne.b:ne.a)===node;
+    if(before&&ne.len-b.t<12||after&&b.t<4.2){
+     const distB=ne.len-b.t;
+     if(after||distB<left-.1||Math.abs(left-distB)<=.1&&a.rank>b.rank)yieldAt(left-4.9);
+     if(e.ok===2||ne.ok===2)a.passing=.67;
+    }
+   }
+   if(parallel<-.70&&u>-.5&&u<18&&Math.abs(v)<4.4){
+    a.passing=.62;
+    if(e.ok===2&&u>0&&u<6&&Math.abs(v)<a.side+b.side+.09)yieldAt(u-a.half-b.half-.35)
+   }else if(parallel>.70&&u>0&&u<15&&Math.abs(v)<a.side+b.side+.22){
+    yieldAt(u-a.half-b.half-.94,b.v*parallel)
+   }else if(Math.abs(parallel)<=.70&&Math.abs(v)<12){
+    // Crossing paths. The earlier arrival passes first. For similar arrivals
+    // give way to the vehicle on the right, instead of both braking together.
+    const other=-v/(c*b.s-s*b.c),ours=u+other*parallel;
+    if(ours>0&&ours<13&&other>-b.half-1&&other<12){
+     const dtCross=ours/Math.max(2,a.v)-other/Math.max(2,b.v);
+     if(other<b.half+.8||dtCross>.52||Math.abs(dtCross)<=.52&&v>0)yieldAt(ours-a.half-b.side-.85)
+    }
+   }
+  }
+  if(a.passing>0&&e.ok===2)target=Math.min(target,3.8);
+  const look=a.half+Math.max(2,Math.min(6.6,.6*a.v)),x=a.x+look*c,y=a.y+look*s;
+  for(const i of a.parkNear){
+   const o=parker[i];if(Math.abs(o.x-x)>3.2||Math.abs(o.y-y)>3.2)continue;
+   const [qx,qy,inside]=rechteckPunkt(o,x,y,1.95,.85);
+   if(inside||(qx-x)**2+(qy-y)**2<(a.side+.07)**2){target=0;waiting=true}
+  }
+  if(a.blockSeit>1.3&&!a.reverseFor&&a.t>.52&&!player&&Math.hypot(px,py)>5){
+   // A congested blind bend can put two vehicles nose-to-nose. The one
+   // with clearance behind it backs up before attempting a new turn.
+   const behind=a.near.some(b=>{
+    const dx=b.x-a.x,dy=b.y-a.y;
+    return dx*c+dy*s<0&&dx*c+dy*s>-6&&Math.abs(dy*c-dx*s)<a.side+b.side+.25
+   });
+   if(!behind&&a.near.some(b=>dist(a,b)<5&&b.v<.5&&!b.reverseFor)){
+    a.reverseFor=Math.min(2.9,a.t-.18);a.blockSeit=0;
+   }
+  }
+  if(!a.reverseFor&&!a.pivot&&(route?.reverse&&left<=Math.min(3.1,e.len*.69)||a.blockSeit>8&&!player)){
+   a.pivot={start:a.kurs,angle:0};a.route=null;a.turn=-1;a.blockSeit=0;
+   spiel.verkehrWenden=(spiel.verkehrWenden||0)+1
+  }
+  const oldX=a.x,oldY=a.y,oldK=a.kurs,oldT=a.t,oldVs=a.vs,oldRev=a.rueck,oldE=a.e;
+  const prevAngle=a.pivot?.angle;
+  a.braking=waiting||target<a.v-.45;
+  a.v+=clamp(target-a.v,-dt*8.6,dt*(roller?4.8:3.6));
+  if(a.reverseFor){
+   a.v=0;a.braking=true;
+   const back=Math.min(a.reverseFor,dt*1.65);
+   a.t-=back;a.reverseFor-=back
+  }else if(a.pivot){
+   a.v=0;
+   if(!player)a.pivot.angle=Math.min(Math.PI,a.pivot.angle+dt*1.83)
+  }else{
+   a.t+=a.v*dt;
+   if(a.t>=e.len&&route&&!route.reverse){
+    a.e=route.id;a.rueck=route.rev;a.t-=e.len;
+   }
+  }
+  autoPos(a,dt);
+  // A hard clearance check covers the last centimetres, even during turns.
+  let blocked=false;
+  for(const b of a.near)if(autoHits(a,b)){blocked=true;break}
+  if(!blocked)for(const id of a.parkNear)if(autoHits(a,parker[id])){blocked=true;break}
+  if(!blocked&&Math.abs(px)<4&&Math.abs(py)<4){
+   const u=R.x-a.x,v=R.y-a.y;
+   if(u*u+v*v<px*px+py*py&&Math.abs(u*a.c+v*a.s)<a.half+.7&&Math.abs(v*a.c-u*a.s)<a.side+.7)blocked=true
+  }
+  if(blocked){
+   a.x=oldX;a.y=oldY;a.kurs=oldK;a.t=oldT;a.vs=oldVs;a.rueck=oldRev;a.e=oldE;
+   a.c=c;a.s=s;a.braking=true;a.v=0;
+   if(a.pivot)a.pivot.angle=prevAngle
+  }else if(a.pivot&&a.pivot.angle===Math.PI){
+   a.rueck=!a.rueck;a.t=e.len-a.t;a.pivot=null;a.turn=0
+  }else if(oldE!==a.e){
+   a.route=null;a.blink=.53
+  }
+  a.blockSeit=!a.reverseFor&&!player&&(blocked||waiting&&a.v<.2)?a.blockSeit+dt:0
+ }
 }
 
 // ---------- Zeichnen ----------
@@ -1342,7 +1826,7 @@ function cityEdge(g,x,y,w,s,planY){
  g.save();g.globalAlpha=.075;g.fillStyle=pattern(g,'grain',s);g.fillRect(0,0,s*w,s*w);g.restore()
 }
 function drawOverhead(dt){
- if(!hillside)hillside=window.SR3D({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pattern,roofTexture,flatRoof,
+ if(!hillside)hillside=window.SR3D({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pattern,roofTexture,flatRoof,roofDetails,
   trees:baeume,drawTree:zeichneBaum,coveredAt,passagen,belfry,inside:punktInPoly,gateData:V5,roofScene:zeichneDachszene,roofAt,cityEdge,roads:str,driveable:FAHR_KLASSEN,roadWidth:fahrbahnHalbe,occupiedAt:aufDach});
  const {ox,oy,z,under}=hillside.render(dt,vw,vh,dpr),{project,planY,terraceY}=hillside;
  if(!spiel.bereit)return;
@@ -1352,7 +1836,9 @@ function drawOverhead(dt){
   if(q.x<ox-4||q.x>x1+4)return;
   const py=planY(q.x,q.y);
   if(py<oy-4||py>y1+4||dist(q,R)>3.6&&coveredAt(q))return;
-  ctx.save();ctx.translate(0,py-q.y);draw(q);ctx.restore()
+  ctx.save();
+  if(draw===zeichneParker||draw===zeichneAuto)hillside.clipTraffic(q.x,py);
+  ctx.translate(0,py-q.y);draw(q);ctx.restore()
  }
  for(const q of VITA.spots){
   const y=planY(q[0],q[1]);if(visible(q[0],y))aperitivo(q[0],y,q[2],q[3]/1.48,q[4],false)
@@ -1421,29 +1907,76 @@ function zeichne(dt) {
   // Fahrzeuge über den Namensschildern, damit der Roller nie verdeckt wird
   ctx.setTransform(z, 0, 0, z, -ox * z, -oy * z);
   drawVita(ox,oy,ox+cv.width/z,oy+cv.height/z);lightPass(ox,oy,z);drawRoadGuide();drawGrades(ox,oy);for (const m of muenzen) if (m.da && m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMuenze(m);
-  for (const i of ausGitter(gitterPark, ox - 3, oy - 3, ox + cv.width / z + 3, oy + cv.height / z + 3)) zeichneParker(parker[i]);
+  for (const i of ausGitter(gitterPark, ox - 3, oy - 3, ox + cv.width / z + 3, oy + cv.height / z + 3)) withStreetClip(parker[i],zeichneParker);
   for (const m of menschen) if (m.x > ox - 3 && m.x < ox + cv.width / z + 3 && m.y > oy - 3 && m.y < oy + cv.height / z + 3) zeichneMensch(m);
-  for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) zeichneAuto(a);
+  for (const a of autos) if (Math.abs(a.x - kam.x) < cv.width / z && Math.abs(a.y - kam.y) < cv.height / z) withStreetClip(a,zeichneAuto);
   drawArcade();drawCrew();zeichneRoller();coverPassages(ox,oy,z,km);chaseFX(ox,oy);shopSigns(ox,oy);crewLabel(ox,oy);drawPointer(ox,oy);
 }
+// The classic map uses unprojected roof outlines. Clip even the offset
+// contact shadows and mirrors, including traffic paused behind a parked car.
+function withStreetClip(car,draw){
+ const {x,y}=car,r=3.4;
+ ctx.save();
+ for(const id of ausGitter(gitterGeb,x-r,y-r,x+r,y+r)){
+  const q=geb[id],b=q.bb;
+  if(b[0]>x+r||b[1]>y+r||b[2]<x-r||b[3]<y-r)continue;
+  ctx.beginPath();ctx.rect(x-r,y-r,2*r,2*r);pfad(ctx,q.p,1,0,0);ctx.closePath();ctx.clip('evenodd')
+ }
+ draw(car);ctx.restore()
+}
 function zeichneAuto(a) {
-  ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.kurs);
-  if (a.typ === 'roller') { // KI-Roller (generisch)
-    ctx.fillStyle = 'rgba(15,10,8,.4)'; ctx.beginPath(); ctx.ellipse(.15, .2, .95, .38, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-.95, -.11, .45, .22); ctx.fillRect(.7, -.1, .4, .2);
-    ctx.fillStyle = a.farbe; ctx.strokeStyle = '#141214'; ctx.lineWidth = .07; ctx.beginPath(); ctx.ellipse(0, 0, .9, .3, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = .09; ctx.beginPath(); ctx.moveTo(.62, -.4); ctx.lineTo(.62, .4); ctx.stroke();
-    ctx.fillStyle = '#4a4f5a'; ctx.beginPath(); ctx.ellipse(-.2, 0, .3, .26, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#2b2b2f'; ctx.beginPath(); ctx.arc(-.1, 0, .17, 0, 7); ctx.fill();
-    ctx.restore(); return; }
-  carBody(a);ctx.restore();
+  ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.kurs);
+  if(a.typ==='roller'){
+   S1.cast(ctx,a.kurs,2.01,.71,.51);
+   S1.roadBike(ctx,spiel.zeit||0,false,false,a)
+  }else carBody(a);
+  ctx.restore()
+}
+// Coin progress sits on the existing rider halo. A continuous arc shows the
+// remaining shield or immunity instead of adding a second status panel.
+function drawHalo(){
+ if(game.race)return;
+ const shield=game.shield>0,immune=!shield&&game.grace>0;
+ const r=Math.max(2.04,21/kam.z),gap=.09,angle=Math.PI*2;
+ ctx.save();ctx.rotate(-R.kurs-Math.PI/2);ctx.lineCap='round';
+ function arc(a,b,w,col){
+  if(b-a<.0001)return;
+  ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.arc(0,0,r,a,b);ctx.stroke()
+ }
+ if(shield||immune){
+  arc(0,angle,.29,'#142030c9');
+  const f=clamp(shield?game.shield/8:game.grace/5,0,1);
+  arc(0,angle*f,.166,shield?'#5cffe7':'#fff8dd');
+  if(shield)arc(0,angle*f,.054,'#eefffc')
+ }else if(!game.free){
+  for(let i=0;i<3;i++){
+   const a=i*angle/3+gap,b=(i+1)*angle/3-gap;
+   arc(a,b,.209,'#142030b0');arc(a,b,i<game.combo?.136:.082,i<game.combo?'#ffcd32':'#fff3d4c2')
+  }
+ }else arc(0,angle,.089,'#fff6d8a6');
+ ctx.restore()
 }
 function zeichneRoller() {
-  ctx.save(); if (ton.aufheulen) { const z = performance.now() / 1000; ctx.fillStyle = 'rgba(200,196,188,.45)'; for (let i = 0; i < 4; i++) { const ph = (z * 2.5 + i / 4) % 1, ax = R.x - Math.cos(R.kurs) * (1.2 + ph * 1.6), ay = R.y - Math.sin(R.kurs) * (1.2 + ph * 1.6); ctx.globalAlpha = 1 - ph; ctx.beginPath(); ctx.arc(ax, ay, .3 + ph * .9, 0, 7); ctx.fill(); } ctx.globalAlpha = 1; }
-  ctx.translate(R.x + (ton.aufheulen ? (Math.random() - .5) * .08 : 0), R.y + (ton.aufheulen ? (Math.random() - .5) * .08 : 0)); ctx.rotate(R.kurs);
-  ctx.strokeStyle = 'rgba(255,248,220,' + (.55 + .3 * Math.sin(performance.now() / 180)).toFixed(2) + ')'; ctx.lineWidth = .105; ctx.beginPath();ctx.arc(0,0,2.1,0,7);if(!game.race&&!game.pursuit)ctx.stroke(); // Ring bleibt groß (Auffindbarkeit)
+  ctx.save();
+  ctx.translate(R.x,R.y);ctx.rotate(R.kurs);
+  if(ton.aufheulen){
+    // Auspuff rechts am Heck. Die Kamera und die Kollisionsform bleiben ruhig.
+    const z=performance.now()*.0028,stretch=1.55+Math.min(2,Math.abs(R.v)*.15);
+    ctx.save();ctx.translate(-.83,.31);
+    for(let i=0;i<6;i++){
+      const phase=(z+i/6)%1,d=.08+phase*.39;
+      const x=-phase*stretch,y=.18*phase+Math.sin((i+phase)*3)*phase*.22;
+      ctx.globalAlpha=.78*(1-phase)**1.5;
+      ctx.fillStyle='#48404a';ctx.beginPath();ctx.ellipse(x,y+.045,d*1.6,d,0,0,7);ctx.fill();
+      ctx.fillStyle='#e5edf1';ctx.beginPath();ctx.ellipse(x+.028,y-.025,d*1.55,d*.89,0,0,7);ctx.fill()
+    }
+    ctx.restore()
+  }
+  drawHalo();
   const mR=Math.max(1,10.5/kam.z);ctx.scale(ROLLER_GRAFIK*mR*(1+.1*game.intensity), ROLLER_GRAFIK*mR*(1+.1*game.intensity));
-  ctx.fillStyle = 'rgba(15,10,8,.45)'; ctx.beginPath(); ctx.ellipse(.25, .35, 1.05, .45, 0, 0, 7); ctx.fill();
-  S1.draw(ctx,window.motorinoPaint,R.delta,0);ctx.restore();
+  const bank=Math.atan(R.v*R.v*Math.tan(R.delta)/(RADSTAND*9.81))*.8;
+  S1.cast(ctx,R.kurs,1.99,.735,.64);
+  S1.draw(ctx,window.motorinoPaint,R.delta,0,bank,R.braking);ctx.restore();
 }
 
 // ---------- Eingabe ----------
@@ -1455,19 +1988,37 @@ function touchAn() { document.body.classList.add('touch'); }
 if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) touchAn();
 window.addEventListener('touchstart', touchAn, { passive: true, once: true });
 // Schwebender Stick: Daumen irgendwo im Stickfeld aufsetzen, dort erscheint der Stick
-(function stick() {
-  const zone = $('stickzone'), basis = $('stickbasis'), kn = $('stickknopf'); let id = null, mx = 0, my = 0;
-  const radius = () => basis.getBoundingClientRect().width / 2 * .8;
-  const setz = (e) => { let dx = e.clientX - mx, dy = e.clientY - my; const l = Math.hypot(dx, dy), max = radius(); if (l > max) { dx *= max / l; dy *= max / l; }
-    kn.style.transform = `translate(${dx}px,${dy}px)`; eingabe.stickX = dx / max; eingabe.stickY = dy / max; eingabe.stickAn = true; if (l > 12) document.body.classList.add('gefahren'); };
-  zone.addEventListener('pointerdown', (e) => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { zone.setPointerCapture(id); } catch (_) {}
-    const zr = zone.getBoundingClientRect(), br = basis.getBoundingClientRect(); const r = br.width / 2;
-    mx = Math.max(zr.left + r, Math.min(zr.right - r, e.clientX)); my = Math.max(zr.top + r, Math.min(zr.bottom - r, e.clientY));
-    basis.style.left = (mx - zr.left - r) + 'px'; basis.style.top = (my - zr.top - r) + 'px'; basis.style.bottom = 'auto'; basis.style.right = 'auto'; basis.classList.add('an'); setz(e); });
-  zone.addEventListener('pointermove', (e) => { if (e.pointerId === id) setz(e); });
-  const ende = (e) => { if (e.pointerId !== id) return; id = null; kn.style.transform = ''; eingabe.stickX = eingabe.stickY = 0; eingabe.stickAn = false; basis.classList.remove('an'); basis.style.left = basis.style.top = basis.style.bottom = basis.style.right = ''; };
-  zone.addEventListener('stopstick',()=>ende({pointerId:id}));zone.addEventListener('pointerup', ende); zone.addEventListener('pointercancel', ende); zone.addEventListener('lostpointercapture', ende);
-})();
+function bindStick(zone,basis,kn){
+  let id=null,mx=0,my=0,radius=1;
+  function move(e){
+    if(e.pointerId!==id)return;
+    const x=e.clientX-mx,y=e.clientY-my,length=Math.hypot(x,y);
+    const scale=1/Math.max(radius,length);
+    eingabe.stickX=x*scale;eingabe.stickY=y*scale;eingabe.stickAn=true;
+    kn.style.transform=`translate(${eingabe.stickX*radius}px,${eingabe.stickY*radius}px)`;
+    if(length>12)document.body.classList.add('gefahren')
+  }
+  zone.addEventListener('pointerdown',e=>{
+    if(id!==null||game.screen!=='run')return;
+    e.preventDefault();id=e.pointerId;
+    try{zone.setPointerCapture(id)}catch{}
+    // Clamp only the drawing. A touch near any screen edge starts at zero throttle.
+    const rect=zone.getBoundingClientRect(),r=basis.getBoundingClientRect().width/2;
+    mx=e.clientX;my=e.clientY;radius=Math.max(1,r*.8);
+    basis.style.left=clamp(mx-rect.left-r,0,Math.max(0,rect.width-2*r))+'px';
+    basis.style.top=clamp(my-rect.top-r,0,Math.max(0,rect.height-2*r))+'px';
+    basis.style.bottom=basis.style.right='auto';basis.classList.add('an');move(e)
+  });
+  function end(e){
+    if(e.pointerId!==id)return;
+    id=null;kn.style.transform='';eingabe.stickX=eingabe.stickY=0;eingabe.stickAn=false;R.stickDiff=null;
+    basis.classList.remove('an');basis.style.left=basis.style.top=basis.style.bottom=basis.style.right=''
+  }
+  zone.addEventListener('pointermove',move);
+  zone.addEventListener('stopstick',()=>end({pointerId:id}));
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])zone.addEventListener(name,end)
+}
+bindStick($('stickzone'),$('stickbasis'),$('stickknopf'));
 
 ['gesturestart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
@@ -1480,11 +2031,11 @@ window.addEventListener('touchstart', touchAn, { passive: true, once: true });
 const ton = spiel.ton = { status: 'aus', drehzahl: 0, frequenz: 0, aufheulen: false, an: true, variante: /[?&]ton=b(&|$)/i.test(optionsQuery) ? 'B' : 'A', art: '', fehler: '' };
 let AC = null, tonMotor = null, tonLaedt = false;
 function tonStarten() {
-  if(!ton.an)return; if (AC && AC.state === 'suspended') AC.resume();
+  if(!ton.an)return; if (AC && (AC.state === 'suspended'||AC.state === 'interrupted')) AC.resume().catch(()=>{});
   if (AC || tonLaedt || !ton.an) return;
   const K = window.AudioContext || window.webkitAudioContext; if (!K || !window.RollerSound) { ton.status = 'nicht unterstützt'; return; }
   tonLaedt = true; AC = new K(); AC.onstatechange = () => { ton.status = AC.state; }; ton.status = AC.state;
-  window.RollerSound.erstelle(AC, { variante: ton.variante, lautstaerke: ton.an ? .68 : 0 }).then((m) => { tonMotor = m; ton.art = m.art; ton.fehler = m.fehler || ''; })
+  window.RollerSound.erstelle(AC, { variante: ton.variante, lautstaerke: ton.an ? .68 : 0 }).then((m) => { tonMotor = m; ton.art = m.art; ton.fehler = m.fehler || ''; tonAktualisieren(0); if(game.screen!=='run')m.lautstaerke(0); })
     .catch((e) => { ton.fehler = String(e); ton.status = 'Fehler'; }).finally(() => { tonLaedt = false; });
 }
 let tonAnAlt = true;
@@ -1492,20 +2043,61 @@ function tonAktualisieren(dt) {
   if (!AC || !tonMotor) return;
   const v = Math.abs(R.v), gasStick = eingabe.stickAn ? Math.min(1, Math.hypot(eingabe.stickX, eingabe.stickY)) : 0, gasTaste = eingabe.tasten.has('up') ? 1 : 0;
   const gas = Math.max(gasStick, gasTaste);
-  tonMotor.setze({ gas, tempo: clamp(v / VMAX_STRASSE+gas*R.slope*1.14,0,1), aufheulen: ton.aufheulen && gas < .04 });
+  tonMotor.setze({ gas, tempo: clamp(v / VMAX_STRASSE+gas*R.slope*1.14,0,1), aufheulen: ton.aufheulen });
   if (tonAnAlt !== ton.an) { tonAnAlt = ton.an; tonMotor.lautstaerke(ton.an ? .68 : 0); }
   ton.drehzahl = tonMotor.drehzahl; ton.frequenz = tonMotor.drehzahl / 60;
 }
 
-// Knopf „Motor aufheulen“ (links unten, getrennt vom Stick rechts). Tastatur: H halten.
-(function aufheulKnopf() {
-  const k = $('aufheulen'); if (!k) return;
-  const an = (e) => { e.preventDefault(); tonStarten(); ton.aufheulen = true; k.classList.add('an'); try { k.setPointerCapture(e.pointerId); } catch (_) {} };
-  const aus = () => { ton.aufheulen = false; k.classList.remove('an'); };
-  k.addEventListener('pointerdown', an); ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => k.addEventListener(n, aus));
-  window.addEventListener('keydown', (e) => { if (game.screen==='run' && e.code === 'KeyH') { ton.aufheulen = true; k.classList.add('an'); }  });
-  window.addEventListener('keyup', (e) => { if (e.code === 'KeyH') aus(); });
-})();
+// Der Impuls läuft auch dann vollständig, wenn ein Tippen zwischen zwei
+// Bildern erfolgt. Audio sofort bedienen, unabhängig von der Bildrate.
+function bindRev(k,keys=window){
+ let pointer=null,keyboard=false,until=0,timer=null;
+ function apply(on){
+  if(ton.aufheulen===on)return;
+  ton.aufheulen=on;
+  game.armed=on&&!game.boost&&!game.cool;
+  k.classList.toggle('an',on);
+  if(on)tonStarten();
+  tonAktualisieren(0)
+ }
+ function release(){
+  clearTimeout(timer);
+  if(pointer!==null||keyboard)return;
+  const left=until-performance.now();
+  if(left>0)timer=setTimeout(release,Math.ceil(left));
+  else apply(false)
+ }
+ function fire(){
+  until=performance.now()+480;
+  clearTimeout(timer);apply(true)
+ }
+ function cancel(){pointer=null;keyboard=false;until=0;release()}
+ k.addEventListener('pointerdown',e=>{
+  if(game.screen!=='run'||pointer!==null||e.button>0)return;
+  e.preventDefault();pointer=e.pointerId;
+  try{k.setPointerCapture(pointer)}catch(_){}
+  fire()
+ });
+ function lift(e){
+  if(e.pointerId!==pointer)return;
+  pointer=null;
+  if(e.type==='pointercancel')until=0;
+  release()
+ }
+ for(const name of ['pointerup','pointercancel','lostpointercapture'])k.addEventListener(name,lift);
+ keys.addEventListener('pointerup',lift);
+ keys.addEventListener('pointercancel',lift);
+ // Tastatur- und assistive Aktivierung des fokussierten Buttons.
+ k.addEventListener('click',e=>{if(e.detail===0&&game.screen==='run'){fire();release()}});
+ keys.addEventListener('keydown',e=>{
+  if(game.screen!=='run'||e.code!=='KeyH'||e.repeat||e.ctrlKey||e.altKey||e.metaKey)return;
+  e.preventDefault();keyboard=true;fire()
+ });
+ keys.addEventListener('keyup',e=>{if(e.code==='KeyH'){keyboard=false;release()}});
+ keys.addEventListener('blur',cancel);
+ return cancel
+}
+const cancelRev=bindRev($('aufheulen'));
 
 // ---------- Schleife ----------
 let fpsLetzt = 0; const fpsFenster = [];
@@ -1530,7 +2122,7 @@ function schleife(t) {
   spiel.frames++; fpsZaehl++; fpsZeit += dt;
   { const roh = t - (fpsLetzt || t); fpsLetzt = t; if (roh > 0 && roh < 2000) { fpsFenster.push(roh); if (fpsFenster.length > 600) fpsFenster.shift(); } }
   if (fpsZeit >= 1) { spiel.fps = Math.round(fpsZaehl / fpsZeit); fpsZaehl = 0; fpsZeit = 0; if (spiel.zeigFps) { const st = spiel.frameStats(); $('fps').innerHTML = spiel.fps + ' fps<br>p50 ' + st.p50 + ' ms<br>p95 ' + st.p95 + ' ms<br>&gt;50 ms: ' + st.ueber50 + ' von ' + st.n; } }
-  hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); if ($('euro') && $('euro').textContent !== String(spiel.geld)) geldSetzen(spiel.geld); if (spiel.zeigPos) { const [la, lo] = w2ll(R.x, R.y); $('pos').textContent = 'x ' + R.x.toFixed(1) + '  y ' + R.y.toFixed(1) + '  ·  ' + la.toFixed(6) + ', ' + lo.toFixed(6) + '  ·  ' + Math.round(((R.kurs * 180 / Math.PI) % 360 + 360) % 360) + '°'; } const s = R.strasse; if ($('strasse').textContent !== s) $('strasse').textContent = s; zeichneMini();updateUI(); }
+  hudZeit += dt; if (hudZeit > .1) { hudZeit = 0; $('kmh').textContent = Math.round(Math.abs(R.v) * 3.6); if ($('euro') && $('euro').textContent !== String(spiel.geld)) geldSetzen(spiel.geld); if (spiel.zeigPos) { const [la, lo] = w2ll(R.x, R.y); $('pos').textContent = 'x ' + R.x.toFixed(1) + '  y ' + R.y.toFixed(1) + '  ·  ' + la.toFixed(6) + ', ' + lo.toFixed(6) + '  ·  ' + Math.round(((R.kurs * 180 / Math.PI) % 360 + 360) % 360) + '°'; } const s = R.strasse; if ($('roadName').textContent !== s) $('roadName').textContent = s; zeichneMini();updateUI(); }
   if (!spiel.bereit) { spiel.bereit = true; spiel.ladeMs = Math.round(performance.now()); $('laden').textContent=tr("Spiel starten","Start game","Inizia partita");$('play').disabled=$('free').disabled=false; }
   requestAnimationFrame(schleife);
 }
@@ -1672,9 +2264,33 @@ function pattern(g,mat,s){
 let reliefLight=null, roofGrid, roofs;
 // 7.9. Counts include the ground floor. They are visual estimates, not survey data.
 // This local classification never changes building outlines, driveable widths or the DEM.
+// Named overrides use existing OSM blocks and the stable subdivision number.
+// Roof categories and street elevations are visual interpretations. See VERSION-7.12.md.
+// Each entry is [roof surface, storeys including the ground floor, eave height, paint, facade, ridge].
+const streetStudies={
+ 114429715:{0:[2,2,7.85,2,'libasci']},
+ 114429807:{0:[1,3,10.05,3,'gramscibalcony',-.40],1:[1,3,10.05,3,'gramscibalcony',-.40]},
+ 114429633:{0:[2,3,10.72,7,'albergo'],1:[1,3,10.34,9,'gramscibalcony',-.40]},
+ 1077935631:{5:[2,2,8.94,3,'graffeo'],9:[2,2,8.94,3,'graffeo']},
+ 1077935636:{6:[2,3,10.86,3,'navarro'],7:[2,3,10.8,5,'navarro'],13:[2,3,10.85,3,'retro']},
+ 1077935633:{0:[2,2,7.98,3,'loggia'],4:[2,3,11.31,7,'tufo'],11:[2,3,11.31,7,'tufo'],16:[0,3,11.50,4,'tufo'],19:[2,3,11.6,4,'tufo'],23:[0,2,8.02,4,'retro'],10:[2,2,8.3,1,'retro']},
+ 1078004653:{73:[2,2,8.94,3,'archi'],71:[0,2,9.20,3,'archi'],61:[0,3,10.06,2,'tufo']}
+};
+function localRoof(q,id){
+ const record=streetStudies[id]?.[q.j];
+ if(id===114429874){q.t=2;q.f=0;return}
+ if(!record)return;
+ q.t=record[0];q.f=q.t===2?0:q.f;
+ if(record[5]!==undefined){
+  q.r=record[5];q.rahmen=dachRahmen({p:q.p,a:q.r},q.bb)
+ }
+}
 function houseProfile(q,b,cx,cy,area){
  const id=b.i,k=q.j||0,seed=id%100003*91+k*167;
  const u=hash(seed+52),v=hash(seed+337);
+ if(id===114429874)return {kind:'poste',levels:1,meters:5.25,paint:3,seed};
+ const local=streetStudies[id]?.[k];
+ if(local)return {kind:local[4],levels:local[1],meters:local[2],paint:local[3],seed};
  if(q===b){
   if(id===238427483)return {kind:'arpa',levels:2,meters:11.2,paint:0};
   if(id===1077965933)return {kind:'panitteri',levels:2,meters:10.7,paint:4};
@@ -1724,7 +2340,9 @@ function prepareRelief(){
    }
    cx=Math.abs(sum)>.001?cx/(3*sum):(q.bb[0]+q.bb[2])*.5;
    cy=Math.abs(sum)>.001?cy/(3*sum):(q.bb[1]+q.bb[3])*.5;
-   const base=clamp(quota(cx,cy),lo,hi);
+   localRoof(q,b.i);
+   // One datum for the three sections of the same low post-office building.
+   const base=b.i===114429874?quota(1585,499):clamp(quota(cx,cy),lo,hi);
    const profile=houseProfile(q,b,cx,cy,Math.abs(sum)*.5);
    q.home=profile;
    const house=profile.meters;
@@ -1876,109 +2494,126 @@ function zeichneBaum(g,[x,y,r,t],s,ox,oy){
  if(t==='busch')t=v<.32?'fico':v<.51?'agave':v<.68?'oleander':'lentisco';
  if(t==='osm')t=v<.33?'palma':v<.67?'pinie':v<.85?'zitrus':'feige';
  if(t==='pinie'&&u<.21)t='cipresso';
- const S=r*s*(.81+.35*v),key=t+Math.floor(u*6);
+ if(t==='pignone')t='pinie';
+ const S=r*s*(.81+.35*v),index=Math.floor(u*5),key=t+index;
  if(!trees[key]){
-  let c=buf(144);c.translate(72,72);
-  let seed=Math.floor(u*6)*123+t.charCodeAt(1)*61;const rnd=()=>hash(seed++);
-  function leaf(x,y,w,h,f,a=0,l){c.fillStyle=f;c.beginPath();c.ellipse(x,y,w,h,a,0,7);c.fill();if(l){c.lineWidth=1.6;c.strokeStyle=l;c.stroke()}}
-  function twig(x,y,u,v,col,w){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=col;c.lineWidth=w;c.stroke()}
+  const c=buf(168);c.translate(84,84);
+  let seed=index*494+t.charCodeAt(1)*61;const rnd=()=>hash(seed++);
+  function leaf(x,y,w,h,f,a=0){c.fillStyle=f;c.beginPath();c.ellipse(x,y,w,h,a,0,7);c.fill()}
+  function twig(x,y,u,v,col,w){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.lineWidth=w;c.strokeStyle=col;c.stroke()}
+  const TAU=Math.PI*2;
   if(t==='palma'||t==='agave'){
    const palm=t==='palma';
-   for(let j=0;j<20;j++){
-    c.save();c.rotate(j*2.4+rnd()*.23);let l=(palm?69:60)*(1-.024*j)*(.8+rnd()*.2);
+   leaf(2,2,14,13,'#433625');
+   const count=palm?16:21;
+   for(let j=0;j<count;j++){
+    c.save();const ang=j*2.39+.32*rnd();c.rotate(ang);
+    const l=(palm?78:70)*(.85+.15*rnd())*(1-j/count*.51);
+    const curve=(rnd()-.55)*.32*l,lit=Math.cos(ang+.89)<0;
     if(palm){
-     twig(0,0,l,0,'#493724',3);
-     for(let k=0;k<14;k++){
-      let m=l*(k/16+.07),w=3+Math.sin(k/14*3)*6;
-      for(let f of [-1,1])twig(m,0,m+w*1.1,f*w,j<9?'#1f4932':k%3?'#749344':'#b1b451',3)
+     const x0=1+j*.05,fly=k=>curve*k*k;
+     const stalk=(f,col)=>{
+      c.lineWidth=f;c.strokeStyle=col;c.beginPath();c.moveTo(x0,0);
+      c.quadraticCurveTo(l*.48,0,l,curve);c.stroke()
+     };
+     stalk(4,'#21281e');
+     const shades=['#192e29','#234536','#436336','#6c8139','#9ea848','#d7c76c'];
+     for(const side of [1,-1]){
+      const light=(j>6?1:0)+(lit?1:0)+(side===-1?1:0);
+      for(let k=0;k<18;k++){
+       if(rnd()<.09)continue;
+       const t=.14+k*.043,z=l*t;
+       const w=l*(.08+Math.sin(k/18*3.14)*.13)*(.79+.23*rnd());
+       const ax=z+w*.94,ay=fly(t+.12)+side*w*(.72+.35*rnd());
+       c.beginPath();c.moveTo(z,fly(t));c.quadraticCurveTo(z+3,ay*.68,ax,ay);c.lineTo(z+4.4,fly(t+.035));c.closePath();
+       c.fillStyle=shades[light+Math.floor(rnd()*2)];c.fill();
+       if(k%2)twig(z+2,fly(t),ax-1,ay,shades[light+2],.85)
+      }
      }
-     twig(0,0,l,0,'#d7c361',1.5)
+     stalk(1.7,j>10?'#ccbe6b':'#9d9a51')
     }else{
-     c.fillStyle=j%3?'#396354':'#648465';c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(l/2,16,l,0);c.quadraticCurveTo(l/2,-14,0,0);c.fill();
-     twig(0,0,l,0,'#b1bf82',1.8)
+     c.fillStyle='#182f2f';c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(l/2,18,l,0);c.quadraticCurveTo(l/2,-15,0,0);c.fill();
+     c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(l*.47,15,l,0);c.fillStyle=j%3?'#3a6556':'#51735f';c.fill();
+     c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(l*.45,-13,l,0);c.fillStyle=lit?'#96aa7b':'#729573';c.fill();
+     twig(8,0,l,0,'#e1cf84',1.45)
     }
     c.restore()
    }
   }else if(t==='fico'){
-   for(let j=0;j<11;j++){
-    c.save();c.rotate(j*2.4);let d=rnd()*21;
+   for(let j=0;j<12;j++){
+    c.save();c.rotate(j*2.4);let d=rnd()*19;
     for(let i=0;i<3;i++){
-     leaf(d,2,16,10,i%2?'#63874d':'#759a54',-.3,'#2d4d37');
-     for(let k=0;k<9;k++)leaf(d-9+rnd()*18,-4+rnd()*10,1.3,1.3,'#e1cc7d');
-     d+=13
+     leaf(d+1,2,19,12,'#233d33',-.29);
+     leaf(d,0,17,10,i%2?'#53784b':'#709050',-.29);
+     leaf(d-1,-4,12,4,'#b5bd6566',-.29);
+     for(let k=0;k<8;k++)leaf(d-9+rnd()*18,-5+rnd()*10,1.3,1.3,'#e1cc7d');d+=15
     }
-    leaf(d,0,6,4,j%2?'#c73c29':'#f6a238');c.restore()
+    leaf(d,0,6,4,j%2?'#b53431':'#eb7642');c.restore()
    }
   }else{
-   const pal=({olive:['#283c32','#465e4d','#7d8764','#a3ac87','#d1d1ac'],pinie:['#102d23','#164136','#24613a','#678343','#a5ad54'],feige:['#294327','#486425','#709031','#9caf45','#dad775'],zitrus:['#142f2b','#204734','#386a38','#689540','#aabc4d'],cipresso:['#101f24','#233c34','#2d5042','#476847','#6e833c']})[t]||['#363d23','#49572b','#76803e','#9ba140','#c8ae58'];
+   const pal=({olive:['#1b2b2b','#29423a','#50614b','#7b8865','#a5ab83','#d6d1ab'],pinie:['#102225','#12372e','#234733','#4d6736','#788a3d','#bbb55b'],feige:['#182b29','#314d2c','#576731','#808a39','#a7aa49','#d7c869'],zitrus:['#122b29','#193b30','#315033','#557335','#8b9b42','#c5bc5b'],cipresso:['#101f24','#15302c','#234335','#355237','#697536','#899a51']})[t]||['#252d24','#344329','#515a2d','#777533','#a49742','#d5ba62'];
    if(t==='cipresso')c.scale(.54,.65);
-   let count=t==='pinie'?9:t==='olive'?14:18;
+   const count=t==='pinie'?12:t==='olive'?17:18;
+   const lobes=[];
+   c.lineCap='round';
    for(let i=0;i<count;i++){
-    let a=i*2.399,d=6+Math.sqrt(1-i/count)*(23+15*rnd());
-    let x=d*Math.cos(a),y=d*Math.sin(a),l=(t==='pinie'?23:t==='olive'?13:17)*(.79+rnd()*.39);
-    twig(2,2,x,y,'#504125',6);
-    leaf(x+3,y+3,l+4,l+2,pal[0]);
-    let b=x+y>17?1:x+y<0?2:1;
-    leaf(x-1,y-2,l,l*.93,pal[b]);
-    for(let j=0;j<25;j++){
-     let a=j*2.4,d=l*Math.sqrt(rnd()),u=Math.cos(a)*d,v=Math.sin(a)*d;
-     let light=b+(u+v<0?1:0)+(rnd()<.3?1:0),z=t==='olive'?2.2:t==='feige'?4:5;
-     leaf(x+u,y+v,z+2,z,pal[Math.min(light,4)],a)
+    const a=2.4*i+rnd()*.23,d=Math.sqrt(1-i/count)*(36+18*rnd()),x=d*Math.cos(a),y=d*Math.sin(a),l=(t==='pinie'?24:t==='olive'?15:20)*(.75+rnd()*.45);
+    lobes.push([x,y,l]);twig(3,3,x,y,'#2d251e',6);twig(1,1,x-1,y-2,'#705737',2.4);
+    leaf(x+3,y+3,l+4,l+3,pal[0],a)
+   }
+   for(const [x,y,l] of lobes){
+    const amb=x+.87*y;
+    const base=amb<-12?2:amb>29?0:1;
+    leaf(x,y,l,l*.93,pal[base],rnd()*TAU);
+    for(let j=0;j<17;j++){
+     const a=j*2.4,d=l*Math.sqrt(rnd()),p=x+d*Math.cos(a),q=y+d*Math.sin(a);
+     let shade=clamp(base+(p+q<x+y?1:0)+(rnd()<.35?1:0),1,4);
+     const z=l*(.2+.22*rnd());
+     leaf(p,q,z*1.1,z,pal[shade],a);
+     leaf(p+1,q+3,z*.87,z*.63,'#0b181b48',a);
+     if(rnd()<.67)leaf(p-2,q-3,z*.76,z*.56,pal[shade+1],a)
     }
-    if(t==='zitrus'||t==='oleander')for(let k=0;k<2;k++){
-     let X=x+rnd()*16-8,Y=y+rnd()*14-7;
-     leaf(X+1,Y+2,5,5,'#301d29a1');leaf(X,Y,4.6,4.6,t==='zitrus'?'#ff8e14':'#ea4578');leaf(X-1,Y-2,2,1.5,'#ffd68a')
+    for(let j=0;j<28;j++){
+     const a=j*2.4,d=l*Math.sqrt(rnd()),p=x+d*Math.cos(a),q=y+d*Math.sin(a);
+     const shade=clamp(base+(p+q<x+y?2:0)+Math.floor(rnd()*3)-.2,0,5)|0;
+     leaf(p,q,2.1+3*rnd(),t==='olive'?1.1:1.75,pal[shade],a+1.23)
+    }
+    if(t==='zitrus'||t==='oleander'){
+     for(let i=0;i<2;i++){
+      const X=x+rnd()*18-9,Y=y+rnd()*16-8;
+      leaf(X+1,Y+2,4.2,4.6,'#271d24a1');leaf(X,Y,3.8,3.8,t==='zitrus'?'#ff8e14':'#ea4578');leaf(X-1.6,Y-1.2,1.5,1.3,'#ffe9a8')
+     }
     }
    }
   }
-  trees[key]=c.canvas
+  // Draw only the canopy outline into the pavement shadow.
+  const sh=buf(168);sh.drawImage(c.canvas,0,0);sh.globalCompositeOperation='source-in';sh.fillStyle='#171825';sh.fillRect(0,0,168,168);
+  trees[key]=[c.canvas,sh.canvas]
  }
- const tree=trees[key],d=t==='cipresso'?2.9:t==='palma'?2.15:t==='busch'?.45:r>1.3?1.13:.46;
+ const [tree,shadow]=trees[key],d=t==='cipresso'?2.9:t==='palma'?2.15:r>1.3?1.13:.46;
  g.save();g.translate(X,Y);
- if(t==='cipresso'){
-  g.fillStyle='#19202a69';g.beginPath();g.ellipse(s*d*.66,s*d,S*.48,d*s*1.34,-.6,0,7);g.fill()
- }else{
-  g.globalAlpha=.35;g.drawImage(tree,s*d*.77-S*1.15,s*d-S*1.15,S*2.3,S*2.3);g.globalAlpha=1;
-  g.fillStyle='#221d2a4d';g.beginPath();g.ellipse(s*d*.74,s*d,S*.8,S*.65,.62,0,7);g.fill()
- }
- g.rotate((u-.5)*1.5);g.drawImage(tree,-S*1.19,-S*1.19,S*2.38,S*2.38);g.restore()
+ const L=S*1.18;
+ g.save();g.translate(s*d*.77,s*d);g.rotate((u-.5)*.51);
+ g.globalAlpha=.31;g.drawImage(shadow,-L,-L,2*L,2*L);
+ g.restore();
+ g.fillStyle='#16141d65';g.beginPath();g.ellipse(s*d*.37,s*d*.54,S*.56,S*.46,.62,0,7);g.fill();
+ g.rotate((u-.5)*.51);g.drawImage(tree,-L,-L,2*L,2*L);g.restore()
 }
 function rect(x,y,w,h,r,c,out,l=.04){
  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);ctx.fillStyle=c;ctx.fill();if(out){ctx.strokeStyle=out;ctx.lineWidth=l;ctx.stroke()}
 }
 function dot(x,y,r,c){ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=c;ctx.fill()}
 function carBody(a){
- let c=a.farbe;
- rect(-1.78,-.58,4,1.82,.48,'#13162280');
- rect(-1.95,-.85,3.9,1.7,.41,c,'#211d25',.08);
- rect(-1.86,-.77,3.58,.13,.06,'#fffed890');rect(-1.76,.58,3.4,.22,.07,'#160d184a');
- rect(-1.53,-.74,2.65,1.48,.35,'#193043');
- rect(.5,-.65,.53,1.15,.15,'#486478');rect(.7,-.64,.18,1.1,.06,'#d4eee840');
- rect(-1.14,-.6,1.6,1.2,.19,c);rect(-1.09,-.55,1.46,1.05,.18,'#fff5ce2b');
- for(let sign of [-1,1]){
- rect(.55,sign*.84-.11,.19,.22,.06,c,ink);rect(-.56,sign*.65-.11,.08,.23,.02,c);
- rect(-1.92,sign*.49-.14,.13,.28,.05,'#c22a20',ink);
- rect(1.71,sign*.48-.16,.18,.32,.08,'#fff2bf','#765842')}
- rect(1.88,-.25,.04,.5,.01,ink);
+ // Parked vehicles keep their model at a bay. A moving car keeps its model across turns.
+ const key=a.geparkt?Math.round(a.x*47+a.y*107):Math.round((a.vmax||0)*131);
+ const kind=Math.floor(hash(key)*3)%3;
+ S1.cast(ctx,a.kurs,3.88,1.69,kind===2?.75:.54);
+ S1.automobile(ctx,a,kind,spiel.zeit||0)
 }
 function scooterBody(dl,police=false,intercept=false){
- const t=spiel.zeit||0,c=police?(intercept?'#e65339':'#148ad8'):'#ee4427',w='#fff0ce',j=police?'#122946':'#217676';
- rect(-.97,-.36,1.68,.72,.32,c,ink,.065);
- rect(-.91,-.16,.11,.32,.05,'#ffb552');
- rect(-.66,-.24,.81,.48,.21,'#492d28',ink);
- ctx.save();ctx.translate(.77,0);ctx.rotate(dl);
- rect(-.16,-.43,.32,.86,.14,c,ink,.06);rect(.1,-.125,.36,.25,.08,c,ink,.05);
- rect(.34,-.085,.13,.17,.035,'#fffbd9');rect(-.11,-.52,.1,1.04,.04,ink);
- for(let i of [-1,1]){dot(.015,i*.47,.094,ink);dot(.03,i*.47,.065,w)}
- ctx.restore();
- rect(-.43,-.36,.63,.72,.26,j,ink,.05);
- for(let i of [-1,1]){ctx.beginPath();ctx.moveTo(-.12,i*.24);ctx.lineTo(.18,i*.41);ctx.lineTo(.64-i*.35*Math.sin(dl),i*.36*Math.cos(dl));ctx.strokeStyle=ink;ctx.lineWidth=.23;ctx.stroke();ctx.strokeStyle=j;ctx.lineWidth=.14;ctx.stroke()}
- dot(.01,0,.29,ink);dot(0,0,.246,w);rect(-.22,-.045,.39,.09,.04,c);rect(.13,-.19,.115,.38,.07,ink);
- if(police){
- let b=t*6%2<1?'#459eff':'#ff5949';
- dot(-.71,0,.22,b);dot(-.71,0,.1,'#ffffff');
- let u=ctx.createRadialGradient(-.7,0,0,-.7,0,2.6);u.addColorStop(0,b+'bc');u.addColorStop(1,b+'00');dot(-.7,0,2.6,u)
- }
+ const tr=ctx.getTransform?.(),angle=tr?Math.atan2(tr.b,tr.a):0;
+ S1.cast(ctx,angle,2.02,.76,.53);
+ S1.roadBike(ctx,spiel.zeit||0,police,intercept,police?null:{farbe:'#ee4427'})
 }
 // Neigung aus Fahrerperspektive. Die goldene Linie bleibt auf der Straßenachse.
 // Feste Messpunkte pro Segment, lokaler Straßengraph statt Blickrichtung auf die Karte.
@@ -2114,14 +2749,25 @@ function gradeHUD(){
  g.font='bold 19px sans-serif';g.fillText(gradeText(n),68,33,58)
 }
 
+const guideCache=new WeakMap();
 function drawRoadGuide(projectY=null){
- if(!focus||game.free&&!game.detour)return;
+ if(!focus||game.free&&!game.detour&&!game.race)return;
  ctx.save();ctx.lineJoin=ctx.lineCap='round';
  let path=game.guide;
- if(projectY)path=path.slice(0,66).map((q,i,route)=>{
-  const a=route[Math.max(0,i-1)],slope=climb(q.x,q.y,Math.atan2(q.y-a.y,q.x-a.x));
-  return {x:q.x,y:projectY(q.x,q.y),s:q.s,slope,hidden:dist(R,q)>3.6&&!!coveredAt(q)}
- });
+ if(projectY){
+  const clip=[];
+  for(let i=0;i<Math.min(66,path.length);i++){
+   const q=path[i];let p=guideCache.get(q);
+   if(!p){
+    const a=path[Math.max(0,i-1)],b=path[Math.min(path.length-1,i+1)];
+    p={x:q.x,y:projectY(q.x,q.y),s:q.s,slope:climb(q.x,q.y,Math.atan2(b.y-a.y,b.x-a.x)),under:!!coveredAt(q)};
+    guideCache.set(q,p)
+   }
+   p.hidden=p.under&&dist(q,R)>3.6;
+   clip.push(p)
+  }
+  path=clip
+ }
  ctx.beginPath();for(let j=0;j<Math.min(path.length,63);j++){let q=path[j];if(j===0||q.hidden||path[j-1].hidden)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y)}
  ctx.lineWidth=.48;ctx.strokeStyle='#14303c91';ctx.stroke();
  // Höhenfarbe am Rand der Führung. Die Mitte bleibt durchgehend gold.
@@ -2139,7 +2785,7 @@ function drawRoadGuide(projectY=null){
  }
  ctx.restore();ctx.beginPath();for(let j=0;j<Math.min(path.length,63);j++){let q=path[j];if(j===0||q.hidden||path[j-1].hidden)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y)}
  ctx.lineWidth=.215;ctx.strokeStyle='#ffde65';ctx.stroke();
- for(let j=1;j<Math.min(path.length-1,65);j++){let q=path[j],n=path[j+1];if(q.hidden||n.hidden||Math.floor(q.s/6)===Math.floor(path[j-1].s/6))continue;ctx.save();ctx.translate(q.x,q.y);ctx.rotate(Math.atan2(n.y-q.y,n.x-q.x));ctx.beginPath();ctx.moveTo(-.34,-.38);ctx.lineTo(.18,0);ctx.lineTo(-.34,.38);ctx.lineWidth=.42;ctx.strokeStyle=ink;ctx.stroke();ctx.lineWidth=.24;ctx.strokeStyle=q.slope>.04?hillUp:q.slope<-.04?hillDown:'#ffec8a';ctx.stroke();ctx.restore()}
+
  ctx.restore()
 }
 function drawArcade(projectY=(_,y)=>y){
@@ -2151,7 +2797,7 @@ function drawArcade(projectY=(_,y)=>y){
  for(let c of game.cops){
   ctx.save();ctx.translate(c.x,projectY(c.x,c.y));ctx.rotate(c.kurs);ctx.scale(1.22,1.22);scooterBody(0,true,c.intercept);ctx.restore()}
  for(let p of game.particles){dot(p.x,projectY(p.x,p.y),.16*p.life,p.c)}
- if(!game.race&&game.shield>0){dot(R.x,projectY(R.x,R.y),2.1,'#4ef5df4d')}
+ if(!game.race&&game.shield>0){dot(R.x,projectY(R.x,R.y),2.07,'#4ef5df40')}
 }
 function drawPointer(ox,oy,bearing=0){
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -2161,18 +2807,22 @@ function drawPointer(ox,oy,bearing=0){
  const a=(navAngle??Math.atan2(q.y-R.y,q.x-R.x))-bearing;ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.translate(Math.max(34,2.1*kam.z+14),0);
  ctx.fillStyle=gold;ctx.strokeStyle=ink;ctx.lineWidth=2.4;let z=new Path2D('M10 0L-8-9L-4 0L-8 9Z');ctx.fill(z);ctx.stroke(z);ctx.restore()}
  for(let c of game.cops){let d=dist(c,R);if(d>50||d<5)continue;let a=Math.atan2(c.y-R.y,c.x-R.x)-bearing,r=clamp(2.1*kam.z+26,53,105);
- dot(x+Math.cos(a)*r,y+Math.sin(a)*r,5,ink);dot(x+Math.cos(a)*r,y+Math.sin(a)*r,3.6,'#ff6152')}
+ dot(x+Math.cos(a)*r,y+Math.sin(a)*r,5,ink);dot(x+Math.cos(a)*r,y+Math.sin(a)*r,3.6,game.shield>0?'#62ffe0':c.intercept?'#ff6152':'#519bff')}
  ctx.restore()
 }
 function drawMini(g,px){
  g.save();g.translate(px/2,px/2);g.scale(dpr,dpr);
  function xy(q){return [(q.x-R.x)*MINI_S,(q.y-R.y)*MINI_S]}
- function tag(q,c,r){g.beginPath();g.arc(...xy(q),r,0,7);g.fillStyle=c;g.fill()}
+ function tag(q,c,r){
+  const [x,y]=xy(q);
+  if(Math.abs(x)>58+r||Math.abs(y)>58+r)return;
+  g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=c;g.fill()
+ }
  if(game.club)tag(game.club,'#fdac39',4);
  for(let q of places)if(dist(q,R)<119)tag(q,q.hue,1.9);
  if(game.race){g.beginPath();for(const q of game.race.road)g.lineTo(...xy(q));g.lineWidth=2;g.strokeStyle='#eee1b9';g.stroke();tag(game.race.other,'#f74166',5)}
  if(focus){g.beginPath();for(let q of game.guide)g.lineTo(...xy(q));g.lineWidth=2.8;g.strokeStyle=gold;g.stroke();tag(focus,gold,5)}
- for(let m of muenzen)if(m.da)tag(m,'#ffe381',1.65);for(let c of game.cops)tag(c,'#ff4936',3.6);
+ for(let m of muenzen)if(m.da)tag(m,'#ffe381',1.65);for(let c of game.cops)tag(c,game.shield>0?'#62ffe0':c.intercept?'#ff6152':'#519bff',3.6);
  g.restore()
 }
 // Später Nachmittag, lange Schatten und Scheinwerfer in der letzten Minute [A].
@@ -2295,6 +2945,118 @@ function roofEdge(g,q,s,ox,oy,hid){
  }else{line(.38,'#271820bc');line(.12,'#ffc079ba')}
  g.restore()
 }
+// Terraces and coppi, modelled from the two roof photographs. Positions are
+// decorative. Both renderers use the same roof, footprint and cluster seed.
+function roofDetails(q,tank,stone){
+ const type=q.t;
+ if(type===undefined||q.home.kind==='poste'||q.home.kind==='graffeo'||q.home.kind==='libasci'||SZENEN_DACH.has(q.blockId*100+q.j))return;
+ const k=q.roofIndex,p=q.p,a=q.r??q.a,r=q.rahmen,c=Math.cos(a),s=Math.sin(a);
+ const w=r.x1-r.x0,h=r.y1-r.y0,seed=k*4283;
+ if(type===2){
+  if(hash(k+202)>=.36||w<3.1||h<2.9)return;
+  // Leave the parapet free. A failed trial falls back toward the terrace centre.
+  const length=1.6+hash(seed+33)*.46,depth=.83+hash(seed+34)*.33;
+  const variant=hash(seed+70)<.55?0:hash(seed+71)<.7?1:2;
+  for(let i=0;i<5;i++){
+   const u=(r.x0+r.x1)*.5+(i===4?0:i%3===2?.22:-.23)*(w-.76),
+         v=(r.y0+r.y1)*.5+(i===4?0:i%2?.21:-.21)*(h-.65);
+   const x=r.cx+c*u-s*v,y=r.cy+s*u+c*v;
+   let ok=true;
+   for(const du of [0,-length*.5-.27,length*.5+.27])for(const dv of [-depth*.5-.26,0,depth*.5+.26])
+    if(!punktInPoly(x+du*c-dv*s,y+du*s+dv*c,p))ok=false;
+   if(ok){tank(x,y,a,length,depth,variant);return}
+  }
+  return
+ }
+ if(hash(seed+54)>(type===0?.92:.69))return;
+ // Groups rest in neighbouring tile channels just above the eaves, instead
+ // of being scattered on the ridge, through parapets or across parcel gaps.
+ const edges=[];
+ for(let i=0;i<p.length;i+=2){
+  const j=(i+2)%p.length,dx=p[j]-p[i],dy=p[j+1]-p[i+1],l=Math.hypot(dx,dy);
+  if(l<1.05)continue;
+  const u=dx/l,v=dy/l,nx=-v*q.winding,ny=u*q.winding;
+  if(q.f===1&&(ny*c-nx*s)*q.s>.18)continue;
+  const alignment=Math.abs(u*c+v*s);
+  if(q.f!==2&&alignment<.43)continue;
+  const score=Math.min(l,5)*(q.f===2?.8:.25+.75*alignment)*(.5+hash(seed+i+77));
+  edges.push({x:p[i],y:p[i+1],u,v,nx,ny,l,score})
+ }
+ edges.sort((a,b)=>b.score-a.score);
+ let rows=1+(w*h>17&&hash(seed+8)<.61?1:0)+(w*h>62&&hash(seed+10)<.39?1:0);
+ for(let i=0;i<edges.length&&rows;i++){
+  const {x,y,u,v,nx,ny,l}=edges[i],n=seed+i*50;
+  const step=.47+hash(n+14)*.14,count=Math.min(3+Math.floor(hash(n+19)*3),1+Math.floor((l-.9)/step));
+  const lead=.45+hash(n+5)*(l-.9-step*(count-1)),off=.35+hash(n+7)*.14;
+  let hits=0;
+  for(let j=0;j<count;j++){
+   if(j>0&&j<count-1&&hash(n+35+j)<.17)continue;
+   const d=lead+j*step+(hash(n+j+3)-.5)*.135,m=off+hash(n+j+12)*.22;
+   const X=x+d*u+m*nx,Y=y+d*v+m*ny;
+   const b=n+j*43,rad=.161+.094*hash(b+17);
+   if(!punktInPoly(X,Y,p))continue;
+   const theta=a+hash(b+30)*3.14,g=Math.cos(theta)*rad,t=Math.sin(theta)*rad,f=.62+hash(b+13)*.28;
+   const ring=[[-.9,-.47],[.16,-.95],[.94,-.35],[.62,.76],[-.65,.85]].map(([u,v])=>[X+u*g-v*f*t,Y+u*t+v*f*g]);
+   if(!ring.every(([u,v])=>punktInPoly(u,v,p)))continue;
+   stone(X,Y,rad,ring,hash(b+21));hits++
+  }
+  if(hits)rows--
+ }
+}
+// Galvanised-grey, chalk-white or blue moulded tank. Painted ribs wrap
+// around a convex reservoir. A cover and an outlet sit above the shell.
+roofDetails.tankPaint=function(g,i){
+ const colors=[['#263240','#7f95a4','#d4e4eb','#96abb5','#586974','#1e2936'],['#645e56','#cbc5bb','#fffef1','#ddd8c9','#958a7a','#514942'],['#123255','#3994cf','#9fdafe','#408bca','#295d96','#172749']][i];
+ const grad=g.createLinearGradient(0,0,0,128);
+ [0,.12,.33,.52,.79,1].forEach((v,j)=>grad.addColorStop(v,colors[j]));
+ g.fillStyle=grad;g.fillRect(0,0,128,128);
+ const edge=g.createLinearGradient(0,0,128,0);
+ for(const [t,col] of [[0,'#1c2432a0'],[.065,'#f3ffff33'],[.18,'#fffefe10'],[.58,'#12395000'],[.88,'#0e203113'],[1,'#0e142492']])edge.addColorStop(t,col);
+ g.fillStyle=edge;g.fillRect(0,0,128,128);
+ for(let j=0;j<320;j++){
+  g.fillStyle=j%3?'#1d1b320d':'#fffcee16';
+  g.fillRect(hash(j+42)*126,hash(j+391)*126,1+hash(j+234)*2,2)
+ }
+ for(const x of [6,25,99,118]){
+  g.fillStyle='#1322329c';g.fillRect(x-1,0,6,128);
+  g.fillStyle='#d2e6e9a1';g.fillRect(x,0,3.8,128);
+  g.fillStyle='#f8fbffb0';g.fillRect(x,20,1.8,60)
+ }
+ g.fillStyle='#1a23312e';g.fillRect(0,61,128,3);
+ g.fillStyle='#ffffff38';g.fillRect(0,59,128,2)
+};
+function roofFurniture(g,q,s,ox,oy){
+ g.save();g.beginPath();pfad(g,q.p,s,ox,oy);g.closePath();g.clip();g.scale(s,s);g.translate(-ox,-oy);
+ const polygon=(p,color)=>{g.beginPath();for(const [x,y] of p)g.lineTo(x,y);g.closePath();g.fillStyle=color;g.fill()};
+ const tank=(x,y,a,l,d,i)=>{
+  const key='serbatoio'+i;
+  if(!coppi.has(key)){const img=buf(128);roofDetails.tankPaint(img,i);coppi.set(key,img.canvas)}
+  const cap=(u,v,r,color)=>{g.fillStyle=color;g.beginPath();g.arc(u,v,r,0,7);g.fill()};
+  g.save();g.translate(x+.35,y+.44);g.rotate(a);
+  g.fillStyle='#17152680';g.beginPath();g.roundRect(-l/2,-d/2,l,d,.2);g.fill();g.restore();
+  g.save();g.translate(x,y);g.rotate(a);
+  g.fillStyle='#564e43';g.fillRect(-l*.54,-d*.61,l*1.08,d*1.22);
+  g.fillStyle='#b5aa96';g.fillRect(-l*.52,-d*.58,l*1.04,d*1.14);
+  g.save();g.beginPath();g.roundRect(-l/2,-d/2,l,d,.25);g.clip();
+  g.drawImage(coppi.get(key),-l/2,-d/2,l,d);g.restore();
+  g.strokeStyle='#28242b';g.lineWidth=.055;g.stroke();
+  g.strokeStyle='#282a31';g.lineWidth=.09;g.beginPath();g.moveTo(l*.43,0);g.lineTo(l*.56,0);g.lineTo(l*.56,d*.58);g.lineTo(l*.26,d*.58);g.stroke();
+  g.strokeStyle='#b4c7cc';g.lineWidth=.035;g.stroke();
+  cap(.065,.08,.23,'#2c303886');cap(0,0,.225,'#d9e3de');cap(0,0,.181,'#22262e');cap(-.026,-.036,.133,'#52616d');
+  g.fillStyle='#94a2ab';g.fillRect(-.105,-.04,.21,.045);g.restore()
+ };
+ const stone=(x,y,r,p,f)=>{
+  polygon(p.map(([u,v])=>[u+.084,v+.11]),'#2b1615bb');
+  polygon(p,'#57463d');
+  const top=p.map(([u,v])=>[(u-x)*.87+x-.033,(v-y)*.77+y-.055]);
+  polygon(top,f<.28?'#918b83':f<.67?'#c3baac':'#dfcdb5');
+  for(let j=0;j<5;j++){
+   const A=top[j],B=top[(j+1)%5];
+   if(B[1]-A[1]<B[0]-A[0])polygon([A,B,[x-.02,y-.065]],'#fff3d97d')
+  }
+ };
+ roofDetails(q,tank,stone);g.restore()
+}
 function flatProps(g,s,hid,x,y,w,h){
  if(Math.min(w,h)<3.7*s)return;
  let v=hash(hid+752);
@@ -2351,16 +3113,6 @@ function flatRoof(g,s,id,x,y,w,h,party){
 // Verwitterung an ausgewählten Parzellen, ohne Aussage über reale Gebäudeschäden.
 function weather(g,s,id,x,y,w,h,tiles){
  const r=k=>hash(id*5+k);
- if(tiles&&r(127)<.71){
-  const n=2+Math.floor(r(7)*6);
-  for(let i=0;i<n;i++){
-   let a=x+w*(.14+i*.68/n+r(i+3)*.07),b=y+h*(.12+r(i+50)*.76);
-   g.save();g.translate(a,b);g.rotate(r(i+191)*2);g.scale(s*(.29+r(i+43)*.27),s*(.22+r(i+732)*.2));
-   g.fillStyle='#39211caa';g.beginPath();g.ellipse(.26,.54,.73,.45,0,0,7);g.fill();
-   g.fillStyle=r(i*31)<.54?'#bdb19a':'#d7c6a9';g.beginPath();g.moveTo(-.57,-.14);g.lineTo(-.21,-.57);g.lineTo(.42,-.45);g.lineTo(.65,.15);g.lineTo(.32,.52);g.lineTo(-.46,.36);g.closePath();g.fill();g.strokeStyle='#4b372a';g.lineWidth=.13;g.stroke();
-   g.fillStyle='#fff1c2';g.fillRect(-.24,-.36,.55,.18);g.restore()
-  }
- }
  if(r(822)>.069||w<2*s||h<2*s)return;
  g.save();g.translate(x+w*.49,y+h*.58);g.scale(Math.min(w*.26,2.1*s),Math.min(h*.29,2.6*s));
  g.beginPath();for(let j=0;j<25;j++){let t=j*6.283/25,l=.52+.57*r(j+2);g.lineTo(l*Math.cos(t),l*Math.sin(t))}g.closePath();
@@ -2389,22 +3141,51 @@ function warm(ox,oy,w,h,km){
  const go=idle=>{pendingTile=false;if(game.screen==='run'&&km===kachelM()&&(!idle||idle.timeRemaining()>4))kachelSofort(...next)};
  pendingTile=true;if(window.requestIdleCallback)requestIdleCallback(go);else setTimeout(go,1)
 }
-function lightPass(ox,oy,z,projectY=(_,y)=>y){
+let lightPool,screenTint;
+function lightPass(ox,oy,z,projectY=null){
  const dusk=game.free?0:clamp((game.done-2)*.24,0,1);
+ const W=cv.width,H=cv.height;
  ctx.save();ctx.setTransform(1,0,0,1,0,0);
- const sun=ctx.createLinearGradient(0,0,cv.width*.61,cv.height);
- sun.addColorStop(0,'rgba(255,191,74,'+(.085+dusk*.18)+')');sun.addColorStop(1,'rgba(52,30,87,'+(.071+dusk*.31)+')');
- ctx.fillStyle=sun;ctx.fillRect(0,0,cv.width,cv.height);
- if(dusk>.05){
- ctx.fillStyle='rgba(15,26,70,'+(dusk*.25)+')';ctx.fillRect(0,0,cv.width,cv.height);
- ctx.setTransform(z,0,0,z,-ox*z,-oy*z);
- ctx.globalCompositeOperation='lighter';
- function beam(a){
- ctx.save();ctx.translate(a.x,projectY(a.x,a.y));ctx.rotate(a.kurs+(a.delta||0));ctx.translate(a.typ==='auto'?1.86:1,0);ctx.globalAlpha=dusk*(a===R?.9:.55);
- let f=ctx.createRadialGradient(0,0,.01,0,0,9);f.addColorStop(0,'#ffec99ac');f.addColorStop(.26,'#ffdf9260');f.addColorStop(1,'#ffca5700');
- ctx.fillStyle=f;ctx.beginPath();ctx.moveTo(-.12,-.27);ctx.lineTo(9,-3.9);ctx.lineTo(9,3.9);ctx.lineTo(-.12,.27);ctx.fill();ctx.restore()
+ if(!screenTint||screenTint.w!==W||screenTint.h!==H||screenTint.d!==dusk){
+  const sun=ctx.createLinearGradient(0,0,W*.68,H);
+  sun.addColorStop(0,'rgba(255,185,69,'+(.105+dusk*.10)+')');
+  sun.addColorStop(.51,'rgba(235,124,39,'+(.024+dusk*.04)+')');
+  sun.addColorStop(1,'rgba(47,32,89,'+(.086+dusk*.32)+')');
+  screenTint={w:W,h:H,d:dusk,sun}
  }
- for(let a of [...autos,...game.cops])if(dist(a,R)<95)beam(a);beam(R)
+ ctx.fillStyle=screenTint.sun;ctx.fillRect(0,0,W,H);
+ if(dusk>.05){
+  ctx.fillStyle='rgba(15,26,63,'+(dusk*.56)+')';ctx.fillRect(0,0,W,H);
+  ctx.setTransform(z,0,0,z,-ox*z,-oy*z);
+  ctx.globalCompositeOperation='lighter';
+  if(!lightPool){
+   const g=buf(168),f=g.createRadialGradient(84,84,0,84,84,84);
+   f.addColorStop(0,'#ffec9bef');f.addColorStop(.13,'#ffb74fa0');
+   f.addColorStop(.46,'#ff983e50');f.addColorStop(.78,'#e4783015');f.addColorStop(1,'#da621000');
+   g.fillStyle=f;g.fillRect(0,0,168,168);lightPool=g.canvas
+  }
+  const py=projectY||((_,y)=>y);
+  function glow(x,y,r,amount){
+   if(x<ox-r||x>ox+W/z+r||y<oy-r||y>oy+H/z+r)return;
+   ctx.globalAlpha=dusk*amount;ctx.drawImage(lightPool,x-r,y-r,r*2,r*2)
+  }
+  if(projectY)hillside.illuminate(glow);
+  for(const q of places)if(q.front&&q.front.x>=ox-5&&q.front.x<=ox+W/z+5){
+   const {x,y}=q.front;glow(x,py(x,y,2.4),3.7,.48)
+  }
+  for(const q of VITA.roofs)if(q[0]>ox-4&&q[0]<ox+W/z+4)
+   glow(q[0],projectY?hillside.terraceY(q[0],q[1],q[4],q[5]):q[1],3.7,.72);
+  for(const q of VITA.spots)if(q[0]>ox-4&&q[0]<ox+W/z+4)glow(q[0],py(q[0],q[1]),3.4,.62);
+  function beam(a){
+   if(a.x<ox-11||a.x>ox+W/z+11)return;
+   const h=py(a.x,a.y);
+   if(h<oy-11||h>oy+H/z+11)return;
+   ctx.save();ctx.translate(a.x,h);ctx.rotate(a.kurs+(a.delta||0));ctx.translate(a.typ==='auto'?1.86:1,0);ctx.globalAlpha=dusk*(a===R?.91:.58);
+   const f=ctx.createRadialGradient(0,0,.01,0,0,9);
+   f.addColorStop(0,'#fff6b8bf');f.addColorStop(.26,'#ffe1a76b');f.addColorStop(1,'#ffca5700');
+   ctx.fillStyle=f;ctx.beginPath();ctx.moveTo(-.12,-.27);ctx.lineTo(9,-3.9);ctx.lineTo(9,3.9);ctx.lineTo(-.12,.27);ctx.fill();ctx.restore()
+  }
+  for(const a of autos)beam(a);for(const a of game.cops)beam(a);beam(R)
  }
  ctx.restore()
 }
@@ -2468,7 +3249,6 @@ const venues=[
  ["Ideal Bar",938.2,980.8,'Bar','Aranciata',2],
  ["Bar Palma",1126.4,656.8,'Bar','Caffè freddo',5],
  ["Bar Peccati di Gola",946.9,725.2,'Bar','Granita',4],
- ["Bar del Corso",1280.3,1101.2,'Bar','Caffè doppio',0],
  ["Pizzeria Desiderio",1187.7,1192.2,'Pizzeria','Pizza',2],
  ["L'Enoteca del Re",1197.4,1182.2,'Ristorante','Arancini',4],
  ["LA' Enobanco",1316.5,980.2,'Ristorante','Pasta al forno',3],
@@ -2477,7 +3257,7 @@ const venues=[
  ["Street Food G. Serafino",904.4,1180,'Street Food','Arancini',3],
  ["Rusty Pollo",1094.1,787.1,'Rosticceria','Pollo',4],
  ["Caffè Beccadelli",1310.3,1072.3,'Café','Espresso',0],
- ["Bar Caruso",1275.9,1104.5,'Café','Caffè freddo',5],
+ ["Bar Corso",1275.9,1104.5,'Bar','Caffè freddo',5],
  ["Pasticceria Enrico Pendola",1378.3,1094.5,'Pasticceria','Cassata',4],
  ["Pasticceria Gulotta & Giudice",972.9,1390.6,'Pasticceria','Brioche',3],
  ["Gelateria Dolce Risveglio",988.8,1424.6,'Gelateria','Granita',1],
@@ -2496,7 +3276,7 @@ const venues=[
  ["Antiche Tradizioni",1285.6,618.4,'Macelleria','Salame',2],
  ["Macelleria Stabile",997.9,1396.8,'Macelleria','Salsiccia',4],
  ["Uliveti del Sole",1096.8,687.2,tr("Ölladen","Oil shop","Oleoteca"),tr("Olivenöl","Olive oil","Olio d’oliva"),1],
- ["Baronessa del Belice",932.6,864.8,tr("Ölladen","Oil shop","Oleoteca"),tr("Olivenöl","Olive oil","Olio d’oliva"),3],
+ ["Baronessa del Belice",932.6,864.8,tr("Obsthandel","Fruit supplier","Ortofrutta"),tr("Kaktusfeigen","Prickly pears","Fichi d’India"),3],
  ["Farmacia Miceli",1216.8,1128.9,tr("Apotheke","Pharmacy","Farmacia"),tr("Pflaster","Plasters","Cerotti"),4],
  ["Farmacia Ferrara",1304.2,1077.9,tr("Apotheke","Pharmacy","Farmacia"),tr("Verband","Bandage","Benda"),4],
  ["Farmacia Palminteri",1391.5,966.9,tr("Apotheke","Pharmacy","Farmacia"),tr("Pflaster","Plasters","Cerotti"),4],
@@ -2522,7 +3302,9 @@ const effects=[
 ];
 function createVenues(){
  const results=[];
- venues.forEach(([name,x,y,kind,cargo,effect],id)=>{
+ venues.forEach(([name,x,y,kind,cargo,effect],index)=>{
+  // ID 8 war ein doppelter Eintrag für Bar Corso. Bild- und Missions-IDs bleiben erhalten.
+  const id=index<8?index:index+1;
   let spot=makePoint(name,x,y,'job');
   if(!spot||dist(spot,{x,y})>26||snap(spot).d>3.5)return;
   const cat=id<9||id===16||id===17?0:id<23?1:2;
@@ -2636,6 +3418,7 @@ function facade(q){
 }
 const stallColors=['#067366','#c44224','#6b4093'];
 function awning(q){
+ if(q.name==='Panificio Libasci')return; // Grille and projecting bakery sign are modelled on the facade.
  const p=q.front;if(!p)return;
  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.scale(p.w/3.6,1);
  rect(-1.78,-.31,3.8,1.59,.08,'#170f1c99');
@@ -2723,6 +3506,7 @@ function network(){
  shops=D.orte.filter(o=>(o.t||o.typ)==='werkstatt').map(o=>makePoint(o.schild,...o.c,'garage')).filter(Boolean);
  game.sights=[makePoint('Terrazzo Belvedere',1779.8,683.8,'lookout'),makePoint('Largo San Michele',1451.5,847.7,'view'),makePoint('Piazza Duomo',1631,729,'cafe')].filter(Boolean);
  game.secret=makePoint(tr("Nachtservice","Night service","Servizio notturno"),...D.start,'secret');
+ game.delivery=deliveryNetwork();
 }
 // Fahrweg entlang der unveränderten Straßenachsen, unabhängig vom Kollisionsraster.
 let segments=[],junctions,track=[],cursor=0,rerouteAt=0,navAngle=null;
@@ -2795,35 +3579,94 @@ function placeOnAxis(q){
  if(i>=0&&dist(p,cellPoint(i))<.75&&!inParkerFlache(p.x,p.y,.55))Object.assign(q,{x:p.x,y:p.y,i});
  return q
 }
+// Preview significant changes in course. Angles are in map coordinates, so the
+// icon on the street label and the exit on the map always point the same way.
+let bends=[],routeProgress=0;
+function findBends(points){
+ const out=[];
+ for(let i=1;i<points.length-1;i++){
+  const p=points[i];let a=i-1,b=i+1;
+  while(a>0&&p.s-points[a].s<4.2)a--;
+  while(b<points.length-1&&points[b].s-p.s<4.2)b++;
+  const prev=points[a],next=points[b];
+  if(p.s<1.6||points.at(-1).s-p.s<5.4)continue;
+  const entry=Math.atan2(p.y-prev.y,p.x-prev.x),exit=Math.atan2(next.y-p.y,next.x-p.x);
+  const angle=Math.abs(wrap(exit-entry));
+  if(angle<.67)continue;
+  const last=out.at(-1);
+  if(last&&p.s-last.s<6.2){
+   if(last.angle>=angle-1e-5)continue;
+   out.pop()
+  }
+  out.push({s:p.s,entry,exit,angle})
+ }
+ return out
+}
+function turnPreview(){
+ const panel=$('bend'),distLabel=$('bendMeters');
+ const bend=game.bend;
+ panel.hidden=!bend;
+ $('strasse').hidden=!bend&&!R.strasse;
+ if(!bend)return;
+ const m=Math.max(0,Math.round(bend.s-routeProgress));
+ const changed=panel.segment!==bend;
+ if(changed){
+  // A single, north-up exit arrow stays readable even on hairpin turns.
+  const x=Math.cos(bend.exit),y=Math.sin(bend.exit);
+  const local=(u,v)=>[14+u*x-v*y,14+u*y+v*x];
+  const tip=local(10,0);
+  $('bendPath').setAttribute('d','M'+local(-10,0)+' L'+tip+' M'+local(2,-7)+' L'+tip+' L'+local(2,7));
+  panel.segment=bend
+ }
+ const label=m>1?m+' m':tr('Jetzt','Now','Ora');
+ if(changed||distLabel.textContent!==label){
+  distLabel.textContent=label;
+  const side=wrap(bend.exit-bend.entry)>0?tr('Rechts','Right','A destra'):tr('Links','Left','A sinistra');
+  panel.setAttribute('aria-label',side+' · '+label)
+ }
+}
 function navigateTo(q){
  gradePos=null;lastSigns=[];focus=q;game.guide=[];game.routeTime=0;track=[];cursor=0;navAngle=null;
- if(!q)return;
- let path=itinerary(R,q),l=0;
+ routeProgress=0;bends=[];game.bend=null;
+ if(!q){game.meters=game.trip=0;return}
+ const path=itinerary(R,q);let l=0;
  for(let i=1;i<path.length;i++){
   const u=path[i-1],v=path[i],d=dist(u,v),n=Math.ceil(d/1.5);
   for(let j=0;j<n;j++){
-   let t=j/n;track.push({x:u.x+(v.x-u.x)*t,y:u.y+(v.y-u.y)*t,s:l+t*d})
+   const t=j/n;track.push({x:u.x+(v.x-u.x)*t,y:u.y+(v.y-u.y)*t,s:l+t*d})
   }
   l+=d
  }
  track.push({x:path.at(-1).x,y:path.at(-1).y,s:l});
+ bends=findBends(track);
  rerouteAt=game.elapsed+.9;route();game.trip=game.meters
 }
 function route(){
  if(!focus)return;
- let best=Infinity,idx=cursor;
- for(let j=Math.max(cursor-12,0);j<Math.min(cursor+18,track.length);j++){
-  let d=dist(R,track[j]);if(d<best){best=d;idx=j}
+ // Use a continuous position between samples. The guide itself stays on the
+ // surveyed axis even while the rider changes lanes to pass a parked car.
+ let best=Infinity,idx=cursor,progress=0;
+ if(track.length===1){best=dist(R,track[0]);idx=0}
+ for(let j=Math.max(cursor-12,0);j<Math.min(cursor+18,track.length-1);j++){
+  const a=track[j],b=track[j+1];
+  const [d,x,y]=abstandSeg(R.x,R.y,a.x,a.y,b.x,b.y);
+  if(d<best){best=d;idx=j;progress=a.s+Math.hypot(x-a.x,y-a.y)}
  }
  if(best>4.5&&game.elapsed>=rerouteAt){
   rerouteAt=game.elapsed+.75;if(snap(R).d+1.6<best)return navigateTo(focus)
  }
- cursor=idx;
- const t=Math.max(0,idx-1);
+ cursor=idx;routeProgress=progress;
+ const t=Math.max(0,idx-1),end=track.at(-1);
  if(game.guide[0]!==track[t])game.guide=track.slice(t);
- game.meters=Math.round(track.at(-1).s-track[idx].s+dist(track.at(-1),focus)+Math.max(0,best-1));
- const a=track[idx],b=track[Math.min(idx+6,track.length-1)];
- const angle=best>4 ? Math.atan2(b.y-R.y,b.x-R.x):Math.atan2(b.y-a.y,b.x-a.x);
+ const upcoming=bends.find(p=>p.s>=progress-.9);
+ const range=game.bend===upcoming?46:42;
+ game.bend=upcoming&&upcoming.s-progress<=range&&best<6?upcoming:null;
+ game.meters=Math.round(end.s-progress+dist(end,focus)+Math.max(0,best-1));
+ const look=clamp(3.9+Math.abs(R.v)*.33,4,9);
+ let i=idx;
+ while(i<track.length-1&&track[i].s<progress+look)i++;
+ const a=track[idx],b=track[i];
+ const angle=end.s-progress<1?Math.atan2(focus.y-R.y,focus.x-R.x):best>4?Math.atan2(b.y-R.y,b.x-R.x):Math.atan2(b.y-a.y,b.x-a.x);
  navAngle=navAngle===null?angle:navAngle+wrap(angle-navAngle)*.37
 }
 function quota(x,y){
@@ -2849,43 +3692,111 @@ function roadAim(){
  }}
  return aim
 }
+function patrolTraffic(x,y,pad){
+ for(const a of autos){
+  const u=x-a.x,v=y-a.y;
+  if(Math.abs(u)>3.5+pad||Math.abs(v)>3.5+pad)continue;
+  if(Math.abs(u*a.c+v*a.s)<a.half+pad&&Math.abs(v*a.c-u*a.s)<a.side+pad)return true
+ }
+ return false
+}
+// Test contact on the street itself. The same rule applies to the player's shield.
+function patrolContact(c){
+ for(let f=.2;f<1;f+=.2){
+  const x=c.x+f*(R.x-c.x),y=c.y+f*(R.y-c.y);
+  if(spiel.inGebaeude(x,y)||inParkerFlache(x,y,0)||patrolTraffic(x,y,0))return false
+ }
+ return true
+}
+function patrolStep(c,field,retreat){
+ const i=c.i,ok=fahrG.ok,nx=fahrG.nx;
+ if(!field[i]||(!retreat&&field[i]===1))return i;
+ let best=i,value=-Infinity;
+ const suggested=retreat?i:nextCell(i,field,c.prev);
+ for(let k=0;k<8;k++){
+  const delta=edges[k],j=i+delta;
+  if(!ok[j]||!field[j])continue;
+  const gain=(field[i]-field[j])*(retreat?-1:1);
+  if(gain<0||(!gain&&(retreat||delta===-c.prev)))continue;
+  if(k>=4){
+   const row=delta>0?nx:-nx;
+   if(!ok[i+row]&&!ok[j-row])continue // Do not slip between two blocked corners.
+  }
+  const p=cellPoint(j);
+  if(patrolTraffic(p.x,p.y,.49))continue;
+  let merit=gain*12+(j===suggested?3:0)+(delta===c.prev?1:0);
+  for(const other of game.cops){
+   if(other===c||Math.abs(other.x-c.x)>4||Math.abs(other.y-c.y)>4)continue;
+   const d=(p.x-other.x)**2+(p.y-other.y)**2;
+   if((d<2.1||other.i===j)&&d<(c.x-other.x)**2+(c.y-other.y)**2){merit=-Infinity;break}
+   if(d<6)merit-=6-d
+  }
+  if(merit>value){value=merit;best=j}
+ }
+ return best
+}
 function patrol(dt){
  const a=game;a.hunt-=dt;
  if(!a.cops.length&&a.elapsed<=a.spawnAt)return;
  if(a.hunt<=0){
- a.hunt=a.cops.length>1?.29:.37;const origin=closest(R.x,R.y,24);flood(origin,policeFlow,340);
- // Zweite Streife steuert auf den vorausberechneten Kreuzungspunkt zu.
- if(a.cops.some(c=>c.intercept)){
-  aheadFlow??=new Uint16Array(fahrG.basis.length);
-  let ahead=-1;
-  // Auf Abzweigungen auf der aktuellen Route vorhalten, solange die Fahrtrichtung passt.
-  let predicted=track[cursor+Math.round(clamp(Math.abs(R.v)*1.45,7,21))];
-  if(focus&&predicted&&dist(R,predicted)<36&&(predicted.x-R.x)*R.vx+(predicted.y-R.y)*R.vy>24)
-    ahead=closest(predicted.x,predicted.y,4);
-  if(ahead<0)ahead=closest(R.x+1.8*R.vx,R.y+1.8*R.vy,8);
-  flood(ahead>=0?ahead:origin,aheadFlow,390)
+  a.hunt=a.cops.length>1?.29:.37;
+  const origin=closest(R.x,R.y,24);flood(origin,policeFlow,340);
+  const num=Math.min(4,1+a.heat+(a.done>=2?1:0))+(a.perk===3?1:0);
+  if(a.grace<1&&a.cops.length<num&&a.elapsed>a.spawnAt&&origin>=0){
+   const target=a.cops.length%2===0?-1:1;
+   let score=-Infinity,candidate=-1;
+   for(const q of fahrG.frei){
+    if(Math.abs(q.x-R.x)>90||Math.abs(q.y-R.y)>90||dist(q,R)<35)continue;
+    const i=closest(q.x,q.y,2),d=policeFlow[i];
+    if(!(d>64&&d<155))continue;
+    const angle=Math.atan2(q.y-R.y,q.x-R.x),s=Math.cos(angle-R.kurs)*target*15-Math.abs(d-98)*.24;
+    if(s<=score||a.cops.some(c=>dist(c,q)<20)||patrolTraffic(q.x,q.y,2.4))continue;
+    score=s;candidate=i
+   }
+   if(candidate>=0){
+    const c=cellPoint(candidate);
+    c.kurs=Math.atan2(R.y-c.y,R.x-c.x);c.prev=0;c.lost=0;c.intercept=a.cops.length%2===1;
+    a.cops.push(c);a.spawnAt=a.elapsed+4.8;
+    note(tr("Streife in der Nähe!","Patrol nearby!","Pattuglia vicina!"),1.5)
+   }
+  }
+  // Estimate the intercept distance in metres. The guide's samples get
+  // closer together on bends, so counting samples predicts the wrong point.
+  if(a.cops.some(c=>c.intercept)){
+   aheadFlow??=new Uint16Array(fahrG.basis.length);
+   let ahead=-1;
+   if(focus&&track[cursor]&&dist(R,track[cursor])<5){
+    const arc=track[cursor].s+clamp(Math.abs(R.v)*1.75,7,28);
+    let next=cursor;
+    while(next+1<track.length&&track[next].s<arc)next++;
+    const p=track[next];
+    if((p.x-R.x)*R.vx+(p.y-R.y)*R.vy>24)ahead=closest(p.x,p.y,4)
+   }
+   if(ahead<0)ahead=closest(R.x+1.8*R.vx,R.y+1.8*R.vy,8);
+   flood(ahead>=0&&policeFlow[ahead]&&policeFlow[ahead]<87?ahead:origin,aheadFlow,390)
+  }
  }
- const num=Math.min(4,1+a.heat+(a.done>=2?1:0))+(a.perk===3?1:0);
- if(a.grace<1&&a.cops.length<num&&a.elapsed>a.spawnAt&&origin>=0){
- let target=a.cops.length%2===0?-1:1,score=-Infinity,candidate;
- for(let q of fahrG.frei){if(Math.abs(q.x-R.x)>90||Math.abs(q.y-R.y)>90)continue;let d=policeFlow[closest(q.x,q.y,2)];
- if(!(d>64&&d<155))continue;
- let angle=Math.atan2(q.y-R.y,q.x-R.x),s=Math.cos(angle-R.kurs)*target*15-Math.abs(d-98)*.24;
- if(a.cops.some(c=>dist(c,q)<20))continue;if(s>score){score=s;candidate=q}}
- if(candidate){let c=cellPoint(closest(candidate.x,candidate.y,2));c.kurs=Math.atan2(R.y-c.y,R.x-c.x);c.prev=0;c.lost=0;c.intercept=a.cops.length%2===1;a.cops.push(c);a.spawnAt=a.elapsed+4.8;note(tr("Streife in der Nähe!","Patrol nearby!","Pattuglia vicina!"),1.5)}
- }}
- for(let c of a.cops){
- let d=dist(R,c);if(!policeFlow[c.i]||d>100)c.lost+=dt;else c.lost=0;
- if(a.shield<=0&&a.grace<=0&&d<1.6){lose(tr("Von der Streife erwischt","Caught by a patrol","La pattuglia ti ha preso"));return}
- if(a.shield>0&&d<2.1){c.lost=20;earn(6);jingle('win');note(tr("Streife abgehängt · +6 €","Patrol lost · +6 €","Pattuglia seminata · +6 €"));continue}
- if(!c.to||dist(c,c.to)<.02){
- let i=c.i,j=nextCell(i,c.intercept&&d>9&&aheadFlow?.[i]>1?aheadFlow:policeFlow,c.prev);
- if(a.shield>0){j=i;for(let e of edges)if(policeFlow[i+e]>policeFlow[j]&&policeFlow[i+e]>policeFlow[i])j=i+e}
- if(i===j)continue;c.to=cellPoint(j);c.prev=j-i;c.i=j}
- let ang=Math.atan2(c.to.y-c.y,c.to.x-c.x),step=Math.min(dist(c,c.to),dt*((c.intercept?7.4:6.7)+Math.min(3.9,a.done*.42+a.heat*.8)+clamp((d-16)/20,0,1.3)));
- c.kurs+=wrap(ang-c.kurs)*Math.min(1,dt*12);c.x+=Math.cos(ang)*step;c.y+=Math.sin(ang)*step;
+ for(const c of a.cops){
+  const d=dist(R,c);
+  if(!policeFlow[c.i]||d>100)c.lost+=dt;else c.lost=0;
+  if(a.shield<=0&&a.grace<=0&&d<1.6&&patrolContact(c)){
+   lose(tr("Von der Streife erwischt","Caught by a patrol","La pattuglia ti ha preso"));return
+  }
+  if(a.shield>0&&d<2.1&&patrolContact(c)){
+   c.lost=20;earn(6);jingle('win');note(tr("Streife abgehängt · +6 €","Patrol lost · +6 €","Pattuglia seminata · +6 €"));continue
+  }
+  if(!c.to||dist(c,c.to)<.02){
+   const i=c.i,field=c.intercept&&a.shield<=0&&d>9&&aheadFlow?.[i]>1?aheadFlow:policeFlow;
+   const j=patrolStep(c,field,a.shield>0);
+   if(i===j)continue;
+   c.to=cellPoint(j);c.prev=j-i;c.i=j
+  }
+  const angle=Math.atan2(c.to.y-c.y,c.to.x-c.x);
+  const speed=(c.intercept?7.4:6.7)+Math.min(3.9,a.done*.42+a.heat*.8)+clamp((d-16)/20,0,1.3);
+  const step=Math.min(dist(c,c.to),dt*speed);
+  c.kurs+=wrap(angle-c.kurs)*Math.min(1,dt*12);c.x+=Math.cos(angle)*step;c.y+=Math.sin(angle)*step
  }
- a.cops=a.cops.filter(c=>c.lost<3);
+ a.cops=a.cops.filter(c=>c.lost<3)
 }
 
 // Synthetisches Fahrgeräusch, Dopplereffekt und kurze gezupfte Intervalle.
@@ -3004,7 +3915,7 @@ function collectCoin(m){
  else if(!game.free)note((game.perk===3?'+2 €  ·  ':'+1 €  ·  ')+game.combo+tr("/3 für Schutz","/3 for shield","/3 per lo scudo"),1.45)
 }
 function resetInput(){
- eingabe.tasten.clear();eingabe.stickX=eingabe.stickY=0;eingabe.stickAn=false;ton.aufheulen=false;$('aufheulen').classList.remove('an');
+ eingabe.tasten.clear();eingabe.stickX=eingabe.stickY=0;eingabe.stickAn=false;cancelRev();
  $('stickzone').dispatchEvent(new Event('stopstick'))
 }
 function run(){
@@ -3018,16 +3929,16 @@ function launch(free){
  recent=repeatable?[]:load('recent',[]);recentCargo=repeatable?[]:load('recentCargo',[]);
  deck=Math.floor(hash(spiel.seed)*4294967296)>>>0;
  game.pursuit=false;game.intensity=0;document.body.classList.remove('pursuit');$('chase').hidden=true;
- Object.assign(game,{ended:false,perk:null,free,elapsed:0,lives:3,done:0,total:0,combo:0,chain:0,shield:0,grace:0,heat:0,grip:0,extra:0,cops:[],particles:[],hit:false,spawnAt:7,hunt:0,pickup:false,detour:null,secretUsed:false,shopLock:null,risk:false,target:null,job:null,intro:0});
+ Object.assign(game,{ended:false,boost:0,cool:0,armed:false,perk:null,free,elapsed:0,lives:3,done:0,total:0,combo:0,chain:0,shield:0,grace:0,heat:0,grip:0,extra:0,cops:[],particles:[],hit:false,impact:null,spawnAt:7,hunt:0,pickup:false,detour:null,secretUsed:false,shopLock:null,risk:false,target:null,job:null,intro:0});
  ton.variante='A';tonMotor?.variante('A');$('toast').textContent='';
- kam.x=R.x;kam.y=R.y;kam.z=zoomBasis()*ZOOM.stand;strasseTick=0;strasseAktualisieren();$('strasse').textContent=R.strasse;
+ kam.x=R.x;kam.y=R.y;kam.z=zoomBasis()*ZOOM.stand;strasseTick=0;strasseAktualisieren();$('roadName').textContent=R.strasse;
  if(free)navigateTo(null);
  else{
- game.job=firstJob();game.target=game.job.to;navigateTo(game.target);layCoins(12);
+ game.job=firstJob();game.pickup=true;game.target=game.job.from;navigateTo(game.target);layCoins(12);
  if(game.guide.length>1&&!spiel.posQuelle&&dist(R,game.club)<2){R.kurs=navAngle;R.slope=climb(R.x,R.y,R.kurs)}
  Object.assign(game,{row:null,submit:Scores.begin(VERSION),busy:false,sent:false,error:'',draft:load('player','')});
  }
- hillside?.reset();phraseTime=AC?AC.currentTime+.51:0;beat=0;run();jingle('start');note(free?tr("Freie Fahrt · Karte oben rechts","Free ride · Map at top right","Giro libero · Mappa in alto a destra"):game.job.name+' · '+game.job.reward+' €',2);
+ hillside?.reset();phraseTime=AC?AC.currentTime+.51:0;beat=0;run();jingle('start');note(free?tr("Freie Fahrt · Karte oben rechts","Free ride · Map at top right","Giro libero · Mappa in alto a destra"):game.job.name+' → '+game.job.to.name,3);
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
  const fly=document.createElement('canvas');fly.width=vw;fly.height=vh;const g=fly.getContext('2d');g.fillStyle=ink;g.fillRect(0,0,vw,vh);
  const z=Math.min(vw/(kernBB[2]-kernBB[0]),vh/(kernBB[3]-kernBB[1]))*.91;
@@ -3043,7 +3954,14 @@ function layCoins(gap){
  for(let k=4;k<game.guide.length-2&&n<28;k+=2){
  let q=game.guide[k];if(dist(q,last)<gap)continue;
  let b=3.25,found;
- for(let v of fahrG.frei){if(Math.abs(q.x-v.x)>4||Math.abs(q.y-v.y)>4)continue;let d=dist(q,v);if(d<b){found=v;b=d}}
+ for(let i=Math.floor((q.x-b)/8),end=Math.floor((q.x+b)/8);i<=end;i++){
+  for(let j=Math.floor((q.y-b)/8),top=Math.floor((q.y+b)/8);j<=top;j++){
+   const group=fahrG.coinBins.get(i*4096+j);if(!group)continue;
+   for(const v of group){
+    const d=dist(q,v);if(d<b){found=v;b=d}
+   }
+  }
+ }
  if(found){last=found;if(!muenzen.some(m=>dist(m,found)<6))muenzen.push({...found,da:true,ph:++n,wert:1,tot:0,id:60+n})}
  }
 }
@@ -3061,10 +3979,61 @@ function lifeArt(){
  '<strong>'+why+'</strong><div class="hp">'+icon('heart').repeat(left)+'<i>'+icon('heart').repeat(Math.max(0,Math.max(3,left+1)-left))+'</i></div>'+
  '<p>'+(left===1?tr("Noch ein Leben","One life left","Resta una vita"):left?left+tr(" Leben übrig"," lives left"," vite rimaste"):tr("Letztes Leben verloren","Last life lost","Hai perso l’ultima vita"))+'</p></div>'
 }
-function lose(why){
+function impactMessage(type){
+ if(type==='wall')return tr("Frontal gegen die Wand","Head-on into a wall","Urto frontale contro un muro");
+ if(type==='parked')return tr("Geparktes Auto gerammt","Hit a parked car","Urto contro un’auto in sosta");
+ if(type==='car')return tr("Unfall mit einem Auto","Car crash","Scontro con un’auto");
+ if(type==='scooter')return tr("Unfall mit einem Roller","Scooter crash","Scontro con un motorino");
+ return tr("Passant angefahren","Hit a pedestrian","Hai urtato un pedone")
+}
+// Trace the short retreat rather than snapping across a building or a closed alley.
+function restartAfterImpact({nx,ny}){
+ const clear=(x,y,kurs)=>{
+  if(!imKern(x,y)||probeGeb(x,y,kurs)||inParkerFlache(x,y,ROLLER_R+.01))return false;
+  for(const [a,b,c,d] of menschKoll)
+   if(Math.abs(x-a)<5&&Math.abs(y-b)<5&&abstandSeg(x,y,a,b,c,d)[0]<ROLLER_R+.7)return false;
+  for(const [a,b,,r] of VITA.spots)if(Math.hypot(x-a,y-b)<r+ROLLER_R-.1)return false;
+  if(game.race&&Math.hypot(x-game.race.other.x,y-game.race.other.y)<1.05)return false;
+  for(const a of autos){
+   if(Math.abs(a.x-x)>4||Math.abs(a.y-y)>4)continue;
+   if(a.typ==='roller'){if(Math.hypot(x-a.x,y-a.y)<1.05)return false}
+   else{
+    const [u,v]=rechteckPunkt({x:a.x,y:a.y,k:a.kurs},x,y,1.95,.85);
+    if(Math.hypot(x-u,y-v)<ROLLER_R+.05)return false
+   }
+  }
+  return true
+ };
+ const before=R.kurs,backward=before+Math.PI,outward=Math.atan2(ny,nx);
+ let spot=null;
+ for(const direction of [backward,outward]){
+  for(let n=1;n<=7;n++){
+   const x=R.x+Math.cos(direction)*n*.25,y=R.y+Math.sin(direction)*n*.25;
+   if(!clear(x,y,before))break;
+   if(!spot||n>spot.n)spot={x,y,n}
+  }
+  if(spot?.n===7)break
+ }
+ if(spot){R.x=spot.x;R.y=spot.y}
+ // If the rider is facing a facade, try the nearest unobstructed tangent.
+ const turns=[outward-Math.PI/2,outward+Math.PI/2].sort((a,b)=>Math.abs(wrap(a-before))-Math.abs(wrap(b-before)));
+ for(const a of [before,...turns]){
+  const dx=Math.cos(a),dy=Math.sin(a);
+  if(clear(R.x,R.y,a)&&clear(R.x+dx,R.y+dy,a)&&clear(R.x+2*dx,R.y+2*dy,a)){
+   R.kurs=a;break
+  }
+ }
+ Object.assign(R,{vorX:R.x,vorY:R.y,v:0,vx:0,vy:0,delta:0,lenk:0,stickDiff:null,wendet:false,
+  klemm:0,klemmA:null,klemmNx:0,klemmNy:0,kontaktAlter:9,inKontakt:false,braking:false,brakeGlow:0,slope:climb(R.x,R.y,R.kurs)});
+ game.routeTime=0;strasseTick=0;strasseAktualisieren()
+}
+function lose(why,impact=null){
  if(game.grace>0||game.free||game.screen!=='run')return;
+ if(game.boost>0){game.boost=0;game.cool=COOL_TIME}
  game.lives--;game.grace=5;game.shield=0;game.cops=[];game.spawnAt=game.elapsed+5;game.combo=0;game.heat=Math.max(0,game.heat-1);
  R.v=R.vx=R.vy=0;game.lastHit=why;game.hit=false;$('toast').textContent='';
+ if(game.race)game.race.waiting.cops=[];
+ if(game.lives&&impact)restartAfterImpact(impact);
  updateUI();jingle('hit');
  if(!game.lives){finish(tr("Keine Leben mehr","Out of lives","Vite esaurite"));return}
  modal(tr("Leben verloren","Life lost","Vita persa"),lifeArt());
@@ -3087,17 +4056,22 @@ function arrived(q,r=5.35){
 }
 
 function tickGame(dt){
- const a=game;if(a.screen!=='run')return;a.elapsed+=dt;
+ const a=game;if(a.screen!=='run')return;a.elapsed+=dt;boostTick(dt);
  if(a.toast>0&&(a.toast-=dt)<=0)$('toast').textContent='';
  for(let p of a.particles){p.life-=dt*1.9;p.x+=dt*p.vx;p.y+=dt*p.vy}
  if(a.particles.length)a.particles=a.particles.filter(p=>p.life>0);
 
+ // Crashes take priority over a gate, delivery or patrol in this same step.
+ // Five seconds of recovery pass only while riding, including during a duel.
+ if(a.hit){
+  const impact=a.impact;a.hit=false;a.impact=null;
+  lose(impactMessage(impact?.type),impact);
+  if(a.screen!=='run')return
+ }
+ a.grace=Math.max(0,a.grace-dt);
  if(a.race){raceStep(dt);return}
- a.grace-=dt;a.shield-=dt;
+ a.shield-=dt;
  if(!a.free){
-
-  if(a.hit)lose(tr("Passant berührt","Hit a pedestrian","Hai urtato un pedone"));a.hit=false;
-  if(a.screen!=='run')return;
   patrol(dt);if(a.screen!=='run')return;
  }
  if(focus&&(a.routeTime-=dt)<=0){route();a.routeTime=.07}
@@ -3127,13 +4101,14 @@ function tickGame(dt){
   return
  }
  if(a.detour){a.shopLock=focus;garage(focus);return}
- if(a.pickup){a.pickup=false;a.target=a.job.to;navigateTo(a.target);layCoins(26);jingle('pickup');note(a.job.name+tr(" abgeholt!"," picked up!"," ritiro completato!"));if(a.risk){a.heat=Math.min(3,a.heat+1);a.spawnAt=a.elapsed+1}}
+ if(a.pickup){a.pickup=false;a.target=a.job.to;navigateTo(a.target);layCoins(26);jingle('pickup');note(a.job.name+tr(" abgeholt"," picked up"," ritirato")+" → "+a.target.name,2.7);if(a.risk){a.heat=Math.min(3,a.heat+1);a.spawnAt=a.elapsed+1}}
  else{
   const bonus=((a.done+1)%3===0||a.risk&&a.heat>=2)&&a.lives<5;
+  if(focus.id===51||focus.id===52)a.shopLock=shops.find(q=>q.name===focus.name);
   if(bonus)a.lives++;let paid=payout(a.job.reward);earn(paid);a.done++;a.perk=null;R.v=R.vx=R.vy=0;
   $('toast').textContent='';a.result='+'+paid+' €'+(bonus?tr(" · +1 Leben"," · +1 life"," · +1 vita"):'');jingle('win');changeParking();contracts(true);return
  }}
- for(let q of shops)if(a.shopLock!==q&&arrived(q,4.2)&&!a.detour){a.shopLock=q;garage(q);return}
+ for(let q of shops)if(a.shopLock!==q&&arrived(q,4.2)&&!a.detour&&a.target?.name!==q.name){a.shopLock=q;garage(q);return}
 }
 // Eigene Ziehung, damit eine andere Verkehrsdichte keine Aufträge wiederholt.
 let deck=0,recent=[],recentCargo=[];
@@ -3147,31 +4122,113 @@ function remember(job){
  recentCargo.unshift(job.name);recentCargo=recentCargo.slice(0,4);
  if(!repeatable){save('recent',recent);save('recentCargo',recentCargo)}
 }
-function distinct(list,cargo=false){
+function distinct(list){
  let a=list.filter(q=>!recent.includes(Math.round(q.x)+'/'+Math.round(q.y)));
  if(!a.length)a=list;
- if(cargo){const b=a.filter(q=>!recentCargo.includes(q.cargo));if(b.length)a=b}
  return a
 }
-function firstJob(){
- const m=distancesFrom(R,places);
- const short=places.filter(q=>m.get(q)>=75&&m.get(q)<560).sort((a,b)=>m.get(a)-m.get(b));
- const pool=short.length>=6?short:places.slice().sort((a,b)=>m.get(a)-m.get(b)).slice(0,10);
- const previous=repeatable?[]:load('beginnings',[]);
- const unique=pool.filter(q=>!previous.includes(q.id));
- const to=choose(distinct(unique.length?unique:pool)),name=choose(['Cannoli','Arancini','Granita','Pane nero','Limoni','Brioche','Sfincione','Mandorle'].filter(c=>!recentCargo.includes(c)));
- if(!repeatable)save('beginnings',[to.id,...previous].slice(0,5));
- const job={name,to,reward:20+Math.round(m.get(to)/17)};remember(job);return job
+// Waren und Abnehmer bilden eine Einheit. Die stabilen Laden-IDs bleiben
+// unabhängig von Sprache, Listenreihenfolge und Straßensperren erhalten.
+function deliveryNetwork(){
+ const points=new Map(places.map(q=>[q.id,q]));
+ for(const q of shops){
+  const id=q.name==='Techno Moto'?52:51;
+  points.set(id,{...q,id,type:'job'})
+ }
+ const post=makePoint('Poste Italiane',1591,515.2,'job');
+ if(post)points.set(54,{...post,id:54});
+ // Bei einem Transport ist der Treffpunkt ein Lieferziel, kein Rennstart.
+ for(const [id,q] of [[55,game.club],[56,game.sights.find(q=>q.type==='lookout')],[57,game.sights.find(q=>q.type==='view')],[58,game.sights.find(q=>q.type==='cafe')]]){
+  if(q)points.set(id,{...q,id,type:'job'})
+ }
+ const cafes=[0,1,2,3,4,5,6,7,16,17],kitchens=[9,10,11,12,13],bakers=[23,24,25,26],pastry=[18,19,20,21,22],garages=[51,52];
+ const breakTime=tr('Pause fürs Team','Staff break','Pausa per lo staff'),
+       kitchen=tr('Für die Küche','Kitchen supplies','Per la cucina'),
+       counter=tr('Für die Theke','For the counter','Per il banco'),
+       workshop=tr('Rollerreparatur','Scooter repair','Riparazione scooter'),
+       crew=tr('Treffen der Crew','Crew meet','Raduno della crew'),
+       show=tr('Für die Ausstellung','Art exhibition','Per la mostra'),
+       shipment=tr('Paketabholung','Parcel collection','Ritiro pacco');
+ const normal=new Map(),urgent=new Map();
+ function connect(ids,targets,purpose,cargo=null,risk=false){
+  const table=risk?urgent:normal;
+  for(const id of ids){
+   const from=points.get(id);
+   if(!from)continue;
+   for(const toId of targets){
+    const to=points.get(toId);
+    if(!to||dist(from,to)<65)continue;
+    if(!table.has(from))table.set(from,[]);
+    table.get(from).push({from,to,risk,name:cargo||from.cargo,purpose})
+   }
+  }
+ }
+ connect(cafes,[37,38,39,40,41,42,43,44,45,46,...garages],breakTime);
+ connect([...kitchens,14,15],[40,41,45,46,...garages],breakTime);
+ connect([...kitchens,14,15,20,25],[55],crew);
+ connect([18,19,21,22],cafes,counter);
+ connect([23,24,26],[...kitchens,14,15],kitchen);
+ connect([23,24,25,26],[27,28],counter);
+ connect([27,29,30,32],[...pastry,...cafes],counter);
+ connect([28,29,33,34,35,36],kitchens,kitchen);
+ connect([35,36],bakers,kitchen);
+ connect([31],[10,11,12,13],kitchen);
+ connect([37,38,39],[...garages,14,15,...bakers],tr('Erste-Hilfe-Kasten','First aid kit','Cassetta di pronto soccorso'));
+ connect([42,43],[47,48],tr('Kostüm fürs Fotoshooting','Photo shoot wardrobe','Per il servizio fotografico'));
+ connect([44],[55],crew);
+ connect([45,46,50],garages,workshop);
+ connect([47,49],[48],show);
+ connect([48,49],[47],show);
+ connect([49],kitchens,tr('Neues Geschirr','New tableware','Nuove stoviglie'));
+ connect([54],garages,shipment,tr('Ersatzteil','Spare part','Ricambio'));
+ connect([54],[42,43,44],shipment,tr('Stoffmuster','Fabric samples','Campioni di tessuto'));
+ connect([54],[47,48,49],shipment,tr('Kataloge','Catalogues','Cataloghi'));
+ // Risikofahrten der fiktiven Crew bleiben an benannten öffentlichen
+ // Treffpunkten. Keine zufälligen Münzpositionen oder echten Geschäfte.
+ connect([55],[57,58],crew,tr('Rennplan','Race plan','Piano di gara'),true);
+ connect([55],[56],crew,tr('Funkgerät','Walkie-talkie','Ricetrasmittente'),true);
+ connect([56],[55,57],crew,tr('Zielfoto','Finish photo','Fotofinish'),true);
+ connect([57],[55,58],crew,tr('Startnummern','Race numbers','Numeri di gara'),true);
+ connect([58],[55,56],crew,tr('Startflagge','Start flag','Bandiera di partenza'),true);
+ return {normal,urgent,post}
 }
-function offer(risk){
- const list=risk?muenzen.slice(0,60).map(m=>({x:m.x,y:m.y,i:closest(m.x,m.y,2),name:tr("Treffpunkt","Meeting point","Ritrovo"),type:'secret'})).filter(q=>q.i>=0).map(placeOnAxis):places;
- const costs=distancesFrom(R,list);
- const nearby=list.filter(o=>costs.get(o)>25&&Number.isFinite(costs.get(o))).sort((a,b)=>costs.get(a)-costs.get(b));
- const from=choose(distinct(nearby.slice(0,10),!risk)),m=distancesFrom(from,list);
- let targets=list.filter(o=>m.get(o)>115&&m.get(o)<420+Math.min(320,game.done*45)&&dist(o,from)>80);
- if(!targets.length)targets=list.filter(o=>o!==from&&Number.isFinite(m.get(o))&&dist(o,from)>60);
- const to=choose(distinct(targets));
- return {from,to,risk,reward:(risk?56:23)+Math.round((m.get(to)+.3*costs.get(from))/15),name:risk?choose([tr("Geheimpaket","Secret package","Pacco segreto"),tr("Versiegelter Brief","Sealed letter","Lettera sigillata"),tr("Kleine Schatulle","Small box","Cofanetto"),tr("Mysteriöse Kassette","Mystery tape","Cassetta misteriosa")].filter(v=>v!==recentCargo[0])):from.cargo}
+function offer(risk,first=false){
+ const table=risk?game.delivery.urgent:game.delivery.normal;
+ const starts=[...table.keys()],cost=distancesFrom(R,starts);
+ const previous=first&&!repeatable?load('beginnings',[]):[];
+ const byDistance=starts.filter(q=>cost.get(q)>25&&Number.isFinite(cost.get(q))).sort((a,b)=>cost.get(a)-cost.get(b));
+ // Der erste Auftrag soll auch bei einem Neustart einen anderen Endpunkt haben.
+ const novel=byDistance.filter(q=>table.get(q).some(o=>!previous.includes(o.to.id)));
+ const local=novel.length?novel:byDistance;
+ const close=local.filter(q=>cost.get(q)<(first?435:580));
+ const pool=(close.length>=5?close:local).slice(0,first?9:10);
+ const unvisited=distinct(pool);
+ const varied=unvisited.filter(q=>table.get(q).some(o=>!recentCargo.includes(o.name)));
+ const from=choose(varied.length?varied:unvisited);
+ const approach=cost.get(from),pairs=table.get(from),meters=distancesFrom(from,pairs.map(o=>o.to));
+ let candidates=pairs.filter(o=>Number.isFinite(meters.get(o.to)));
+ const prefer=test=>{const a=candidates.filter(test);if(a.length)candidates=a};
+ prefer(o=>!previous.includes(o.to.id));
+ prefer(o=>!recentCargo.includes(o.name));
+ if(first)prefer(o=>meters.get(o.to)+approach<820);
+ prefer(o=>meters.get(o.to)>=85&&meters.get(o.to)<420+Math.min(320,game.done*45));
+ const fresh=distinct(candidates.map(o=>o.to));
+ const selected=choose(candidates.filter(o=>fresh.includes(o.to)));
+ const delivery=meters.get(selected.to);
+ return {...selected,approach,delivery,reward:(risk?56:23)+Math.round((delivery+.3*approach)/15)}
+}
+function firstJob(){
+ const job=offer(false,true);
+ if(!repeatable)save('beginnings',[job.to.id,...load('beginnings',[])].slice(0,5));
+ remember(job);return job
+}
+function jobLine(o){
+ return o.from.name+' → '+o.to.name
+}
+function jobSummary(){
+ const o=game.job;
+ if(!o?.from)return '';
+ return '<p class="tripSummary"><b>'+o.name+' · '+o.purpose+'</b><br>'+jobLine(o)+'</p>'
 }
 function accept(job){
  remember(job);
@@ -3205,7 +4262,7 @@ function home(){
 }
 function cont(){run();tonMotor?.lautstaerke(ton.an?.68:0)}
 function help(from=home){
- modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder ein Geheimpaket ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links lässt du den Motor aufheulen.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Streifenkontakt oder ein Zusammenstoß mit Passanten kostet ein Leben. Sammle 3 Münzen. Du hast dann 8 Sekunden Schutz und bekommst 6 € je gefangener Streife.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Ein Duell kostet kein Leben. Deine Lieferung bleibt erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.9<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a secret package with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Rev the engine on the left.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. Hitting a patrol or a pedestrian costs a life. Collect three coins for eight seconds of protection. Catch patrols for €6 each while protected.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold and you risk no lives.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.9<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con un pacco segreto da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. A sinistra puoi sgasare.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Se urti una pattuglia o un pedone perdi una vita. Con tre monete ottieni otto secondi di protezione e puoi prendere le pattuglie per 6 € ciascuna.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa e non rischi vite.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.9<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
+ modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Der Pfeil neben dem Straßennamen zeigt die nächste Abbiegung in Kartenrichtung. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder eine Risikofahrt ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Höhere Straßenabschnitte wirken wärmer, tiefere kühler. Je enger die Stufen am Bordstein stehen, desto steiler ist die Straße. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links kurz antippen für einen Gasstoß oder halten, um den Motor hochzudrehen. Gib gleichzeitig Gas für 3 Sekunden Turbo mit 20 % mehr Höchsttempo und stärkerem Antritt. Das erhöht die Fahndung um eine Stufe, außer in der freien Fahrt. Nach 7 Sekunden Abkühlzeit kannst du erneut drücken.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Eine Streife kann dich ein Leben kosten. Drei Münzen schützen dich acht Sekunden vor der Polizei. Jede gefangene Streife bringt 6 €.</p><p><b>Unfälle</b> · Fährst du frontal gegen eine Wand, ein Fahrzeug oder einen Passanten, verlierst du ab 10 km/h Aufpralltempo ein Leben. Das gilt auch im Rennen. Streifkontakte und langsames Rangieren sind ungefährlich. Nach einem Treffer hast du fünf Sekunden Schutz. In der freien Fahrt kannst du ohne Lebensverlust üben.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Deine Lieferung bleibt während des Duells erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.12<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. The arrow by the street name shows the next turn as it appears on the map. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a high-risk delivery with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Higher parts of the road look warmer and lower parts cooler. The closer the kerb steps are, the steeper the street. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Tap the left button for a quick rev or hold it to keep revving. Press while accelerating for a 3-second boost with 20% higher top speed and quicker acceleration. This adds one wanted level outside free ride. Press again after the 7-second cooldown.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. A patrol can cost you a life. Three coins protect you from the police for eight seconds. Catch patrols for €6 each while protected.</p><p><b>Crashes</b> · Hitting a wall, vehicle or pedestrian head-on at an impact speed of 10 km/h or more costs a life, including in races. Glancing contact and slow manoeuvres are safe. You get five seconds of protection after losing a life. Practice without losing lives in free ride.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold during the duel.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.12<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. La freccia accanto al nome della via indica la prossima svolta sulla mappa. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con una consegna rischiosa da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. I tratti più alti hanno colori più caldi e quelli più bassi più freddi. Più i gradini sono ravvicinati, più la strada è ripida. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. Tocca il pulsante a sinistra per una sgasata o tienilo premuto per restare su di giri. Mentre acceleri attivi il turbo per 3 secondi, con il 20% in più di velocità massima e più scatto. La ricerca sale di un livello, salvo nel giro libero. Premi di nuovo dopo 7 secondi di ricarica.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Una pattuglia può costarti una vita. Con tre monete hai otto secondi di protezione dalla polizia e guadagni 6 € per ogni pattuglia catturata.</p><p><b>Incidenti</b> · Se colpisci frontalmente un muro, un veicolo o un pedone a una velocità d’impatto di almeno 10 km/h perdi una vita, anche in gara. Sfiorare un ostacolo o fare manovre lente è sicuro. Quando perdi una vita hai cinque secondi di protezione. Nel giro libero puoi allenarti senza perdere vite.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa durante la gara.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.12<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
  button(tr("Verstanden","Got it","Ho capito"),from,'primary')
 }
 function pause(){
@@ -3222,7 +4279,12 @@ function pause(){
  button(tr("Musik · ","Music · ","Musica · ")+(game.music?tr("An","On","Sì"):tr("Aus","Off","No")),()=>{game.music=!game.music;save('music',game.music);pause()},'choice');
  button(tr("Spielanleitung","How to play","Come si gioca"),()=>help(pause),'choice');button(tr("Runde beenden","End run","Termina partita"),()=>{modal(tr("Fahrt beenden?","End this ride?","Termini il giro?"),game.free?'':tr("<p>Deine bisherigen Punkte kommen in die lokale Bestenliste.</p>","<p>Your score counts towards the local leaderboard.</p>","<p>Il tuo punteggio vale per la classifica locale.</p>"),pause);button(tr("Weiterfahren","Resume","Riprendi"),cont,'primary');button(tr("Beenden","End ride","Termina"),game.free?home:()=>finish(tr("Fahrt beendet","Ride over","Giro terminato")))},'choice')
 }
-function who(){return 1+(game.done+2+(spiel.seed>>>0))%(CREW.length-1)}
+function who(){
+ const id=game.job?.to?.id;
+ if(id===51||id===52)return 2;
+ if(id>=23&&id<=26)return 3;
+ if(id===55)return 1;
+ return 1+(game.done+2+(spiel.seed>>>0))%(CREW.length-1)}
 function handover(){
  const row=CREW[who()],name=row[0];
  return tr("<div class=\"handover\"><section class=\"film\"><canvas id=\"portrait\" role=\"img\" aria-label=\"Übergabe an ","<div class=\"handover\"><section class=\"film\"><canvas id=\"portrait\" role=\"img\" aria-label=\"Handing over to ","<div class=\"handover\"><section class=\"film\"><canvas id=\"portrait\" role=\"img\" aria-label=\"Consegna a ")+name+'"></canvas><em>'+row[6]+'</em>'+
@@ -3230,7 +4292,7 @@ function handover(){
  '<g class="parcel"><path d="M66 110L142 97L181 113L174 166L125 180L66 159Z" fill="#d58c59"/><path d="M66 112L128 128L125 180L66 159Z" fill="#fcb969"/><path d="M60 106L124 94L185 110L184 121L129 138L60 118Z" fill="#ffe2a1"/><path d="M60 106L129 126L185 110M129 126V138" fill="none"/><path d="M84 166L84 114L155 102L166 105L96 118L96 169Z M93 100L106 98L162 116L158 171L147 173L150 121Z" fill="#b53039" stroke-width="1.2"/>'+
  '<g class="sleeve"><path d="M22 164L75 136L108 141L126 150L120 155L99 151L116 163L142 169L144 185H31Z" fill="#ce7857"/><path d="M71 141L95 140L122 151M132 171L106 163" fill="none" stroke="#ffa475" stroke-width="3"/><path d="M-5 149L53 125L86 177H-5Z" fill="#1c3246"/><path d="M42 130L59 125L92 179H72Z" fill="#ee4548"/><path d="M4 151L39 137L48 150" fill="none" stroke="#66b3ae" stroke-width="3"/></g></g>'+
  '<path d="M274 171L251 144L214 145L192 132L170 131Q156 133 165 139L177 144L150 142Q140 147 148 151Q139 157 147 160Q143 164 151 168L164 175Z" fill="'+row[1]+'"/><path d="M148 151L171 154M147 160L168 163M171 143L188 148" fill="none" stroke="'+row[2]+'"/><path d="M209 144L220 138L232 176H215Z" fill="#ffb940"/><path d="M224 136L286 115L326 175H235Z" fill="'+row[4]+'"/><path d="M231 139L284 121L307 148L277 130Z" stroke="none" fill="'+row[5]+'"/></svg></section>'+
- '<div><strong>'+game.job.name+tr(" für "," for "," per ")+name+'</strong><span>'+score()+tr(" Punkte</span></div></div>"," points</span></div></div>"," punti</span></div></div>")
+ '<div><strong>'+game.job.name+tr(" für "," for "," per ")+name+'<br><small>'+game.job.to.name+'</small></strong><span>'+score()+tr(" Punkte</span></div></div>"," points</span></div></div>"," punti</span></div></div>")
 }
 function toShop(q){
  Object.assign(game,{target:null,job:null,pickup:false,detour:q,shopLock:null,risk:false});
@@ -3242,10 +4304,10 @@ function afterShop(){
 }
 function contracts(done=false){
  let a=offer(false),b=offer(true);
- modal(done?tr("Geliefert! <b>","Delivered! <b>","Consegnato! <b>")+game.result+'</b>':tr("Neuer Auftrag","New job","Nuovo incarico"),done?handover():game.job?tr("<p>Wechseln ersetzt deinen aktuellen Auftrag.</p>","<p>Choosing a new job replaces your current one.</p>","<p>Il nuovo incarico sostituisce quello attuale.</p>"):'<p>'+(game.perk==null?'':effects[game.perk][0]+tr(" aktiv · "," active · "," attivo · "))+tr("Was möchtest du als Nächstes liefern?</p>","What do you want to deliver next?</p>","Cosa vuoi consegnare adesso?</p>"),done||(!game.free&&!game.target)?null:cont);
+ modal(done?tr("Geliefert! <b>","Delivered! <b>","Consegnato! <b>")+game.result+'</b>':tr("Neuer Auftrag","New job","Nuovo incarico"),done?handover():game.job?jobSummary()+tr("<p>Wechseln ersetzt deinen aktuellen Auftrag.</p>","<p>Choosing a new job replaces your current one.</p>","<p>Il nuovo incarico sostituisce quello attuale.</p>"):'<p>'+(game.perk==null?'':effects[game.perk][0]+tr(" aktiv · "," active · "," attivo · "))+tr("Was möchtest du als Nächstes liefern?</p>","What do you want to deliver next?</p>","Cosa vuoi consegnare adesso?</p>"),done||(!game.free&&!game.target)?null:cont);
  if(done){$('card').classList.add('delivered');dropPoster($('portrait'),who(),game.job)}
  crewChoice(done);
- for(let o of [a,b])button('<span>'+o.name+'<small>'+(o.risk?tr("Treffpunkt · Fahndung +1","Meeting point · Wanted +1","Ritrovo · Ricerca +1"):o.from.name+' → '+o.to.name+((game.done+1)%3===0&&game.lives<5?' · +1 ♥':''))+'</small></span><b>'+payout(o.reward)+' €</b>',()=>{accept(o);tonMotor?.lautstaerke(ton.an?.68:0)},'choice');
+ for(let o of [a,b])button('<span>'+o.name+'<small>'+jobLine(o)+'<br>'+o.purpose+' · '+(o.approach+o.delivery)+' m'+(o.risk?tr(" · Fahndung +1"," · Wanted +1"," · Ricerca +1"):((game.done+1)%3===0&&game.lives<5?' · +1 ♥':''))+'</small></span><b>'+payout(o.reward)+' €</b>',()=>{accept(o);tonMotor?.lautstaerke(ton.an?.68:0)},'choice');
  if(done){
   const meters=distancesFrom(R,shops);
   const paths=shops.map((q,i)=>({q,n:q.name,d:meters.get(q)})).sort((a,b)=>a.d-b.d);
@@ -3348,7 +4410,7 @@ function endDuel(result){
  button(tr("Gegner wechseln","Change rival","Cambia avversario"),raceMenu,'choice')
 }
 function raceStep(dt){
- const r=game.race;game.hit=false;
+ const r=game.race;
  if(!r.started){
   if(Math.abs(R.v)<.018)return;
   r.started=true;jingle('start')
@@ -3451,7 +4513,7 @@ function garage(q){
  button(tr("Weiterfahren","Resume","Riprendi"),exit,'primary')
 }
 function city(){
- modal('Sambuca di Sicilia',tr("<canvas id=\"plan\"></canvas><p><small>Türkis · Du  &nbsp; Gelb · Ziel  &nbsp; Rot · Streifen<br>Orange · Werkstätten  &nbsp; Blau · Polizia<br>Mint · Bars  &nbsp; Koralle · Essen  &nbsp; Lila · Läden</small></p>","<canvas id=\"plan\"></canvas><p><small>Turquoise · You  &nbsp; Yellow · Destination  &nbsp; Red · Patrols<br>Orange · Garages  &nbsp; Blue · Police station<br>Mint · Bars  &nbsp; Coral · Food  &nbsp; Purple · Shops</small></p>","<canvas id=\"plan\"></canvas><p><small>Turchese · Tu  &nbsp; Giallo · Meta  &nbsp; Rosso · Pattuglie<br>Arancione · Officine  &nbsp; Blu · Polizia<br>Menta · Bar  &nbsp; Corallo · Cibo  &nbsp; Viola · Negozi</small></p>"),cont);
+ modal('Sambuca di Sicilia',tr("<canvas id=\"plan\"></canvas><p><small>Türkis · Du  &nbsp; Gelb · Ziel  &nbsp; Rot · Streifen<br>Orange · Werkstätten  &nbsp; Blau · Polizia<br>Mint · Bars  &nbsp; Koralle · Essen  &nbsp; Lila · Läden</small></p>","<canvas id=\"plan\"></canvas><p><small>Turquoise · You  &nbsp; Yellow · Destination  &nbsp; Red · Patrols<br>Orange · Garages  &nbsp; Blue · Police station<br>Mint · Bars  &nbsp; Coral · Food  &nbsp; Purple · Shops</small></p>","<canvas id=\"plan\"></canvas><p><small>Turchese · Tu  &nbsp; Giallo · Meta  &nbsp; Rosso · Pattuglie<br>Arancione · Officine  &nbsp; Blu · Polizia<br>Menta · Bar  &nbsp; Corallo · Cibo  &nbsp; Viola · Negozi</small></p>")+(game.race?'':jobSummary()),cont);
  const c=$('plan');c.width=860;c.height=640;const g=c.getContext('2d'),[x,y,X,Y]=kernBB,z=Math.min(794/(X-x),594/(Y-y)),u=430-(x+X)*z/2,v=320-(y+Y)*z/2;
  g.drawImage(miniBild,u,v,W*z,H*z);
  if(focus){g.beginPath();for(let q of game.guide)g.lineTo(u+q.x*z,v+q.y*z);g.lineWidth=7;g.strokeStyle=gold;g.stroke()}
@@ -3481,6 +4543,7 @@ function city(){
 }
 function updateUI(){
  if(game.screen!=='run')return;
+ boostUI();turnPreview();
  raceStatus();
  $('punkte').textContent=game.free?tr("Freie Fahrt","Free ride","Giro libero"):score()+tr(' P.',' pts',' pt');
  gradeHUD();shopUI();
@@ -3501,9 +4564,10 @@ function updateUI(){
  $('job').style.setProperty('--progress',focus?clamp(100-100*game.meters/Math.max(1,game.trip),0,100)+'%':'0%');
  $('dist').textContent=focus?game.meters+' m':'';
  const safe=game.race?tr("Duell","Duel","Duello"):game.shield>0?tr("Schutz","Shield","Scudo"):game.grace>0?tr("Frei","Safe","Libero"):'';
- const bars=game.race?game.race.gate:Math.min(5,Math.max(game.cops.length,game.heat)+Number(!!game.pursuit));
+ const bars=game.race?game.race.gate:Math.min(5,Math.max(game.cops.length,game.heat+Number(game.cops.length>0))+Number(!!game.pursuit));
  const status=(safe||tr("Fahndung","Wanted","Ricerca"))+'<span class="bars">'+'<i class="on"></i>'.repeat(bars)+'<i></i>'.repeat((game.race?3:5)-bars)+'</span>';
- if(game.status!==status){
+ if(game.status!==status||game.statusCops!==game.cops.length||game.statusHeat!==game.heat){
+  game.statusCops=game.cops.length;game.statusHeat=game.heat;
   $('alarm').classList.toggle('safe',!!safe);$('alarm').innerHTML=game.status=status;
   $('alarm').setAttribute('aria-label',game.race?bars+tr(" Tore durchfahren"," gates passed"," porte superate"):safe||game.cops.length+tr(" Streifen, Fahndung "," patrols, Wanted "," pattuglie, Ricerca ")+game.heat)
  }

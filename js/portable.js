@@ -70,10 +70,21 @@ function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
     let uu=a,vv=h;
     let m=ty&127,light=128;
     if(!ty){
-     let X=i32((uu-640)*3),Y=i32((vv-260)*3);
-     let index=u32(X)<4096&&u32(Y)<4096?i32(load_u8(MAP+X+(Y<<12))):1;
+     const sx=(uu-640)*3,sy=(vv-260)*3;
+     const X=i32(sx),Y=i32(sy),where=MAP+X+(Y<<12);
+     const index=u32(X)<4096&&u32(Y)<4096?i32(load_u8(where)):1;
      m=index&15;
-     light=128-((index>>4)*4);
+     // Keep the material ID discrete. Only the intensity crosses texel
+     // boundaries, so cast shadows do not staircase along diagonal streets.
+     let shadow=index>>4;
+     if(u32(X)<4095&&u32(Y)<4095){
+      const b0=i32(load_u8(where+1))>>4,b1=i32(load_u8(where+4096))>>4,b2=i32(load_u8(where+4097))>>4;
+      if((shadow^b0)|(shadow^b1)|(shadow^b2)){
+       const fu=sx-f32(X),fv=sy-f32(Y);
+       shadow=i32(f32(4)*((f32(shadow)+f32(b0-shadow)*fu)*(1-fv)+(f32(b1)+f32(b2-b1)*fu)*fv)+.5)
+      }else shadow=shadow<<2
+     }else shadow=shadow<<2;
+     light=128-shadow;
      if(u32(X)<4093 && u32(Y)<4093 && m<8){
       const U=(uu-640)*1.5,V=(vv-260)*1.5;
       const r=ROAD+i32(U)+2048*i32(V);
@@ -84,7 +95,8 @@ function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
        const left=f32(load_u8(r)>>3),right=f32(load_u8(r+1)>>3);
        const top=f32(load_u8(r+2048)>>3),bottom=f32(load_u8(r+2049)>>3);
        const edge=(left+(right-left)*cu)*(1-cv)+(top+(bottom-top)*cu)*cv;
-       if(edge>=15.5){m=nearest&7;if(edge<17.4)light=light*85>>7;}
+       if(edge>=15.5){m=nearest&7;if(edge<17.4)light=light*85>>7;
+        else if(edge<20.6)light=light*i32(f32(105)+f32(7)*(edge-17.4))>>7;}
        else if(edge>=14.75){m=9;light=light*84>>7;}
        else if(edge>=12.5)m=8;
        else if(edge>=12)m=9;
@@ -106,6 +118,11 @@ function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
     let rr=min(255,((px&255)*red*light)>>14);
     let gg=min(255,(((px>>8)&255)*green*light)>>14);
     let bb=min(255,(((px>>16)&255)*blue*light)>>14);
+    if(ty===0&&light<128){
+     // Cool light reflected by the sky on the shaded side of the street.
+     const dim=128-light;
+     rr=max(0,rr-((rr*dim)>>10));bb=min(255,bb+((dim*17)>>7))
+    }
     color=rgba(rr,gg,bb)
    }
    if(ty===-2){store_i32(RGB+k,mix(load_i32(RGB+k),solid,119));continue}

@@ -1,21 +1,30 @@
 <!doctype html>
 <html lang="de"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#102e39"><title>Sambuca Roller 7.9 · Sicilia</title>
+<meta name="theme-color" content="#102e39"><title>Sambuca Roller 7.12 · Sicilia</title>
 <link rel="stylesheet" href="css/spiel.css">
 </head>
 <body class="home">
 <canvas id="welt"></canvas>
 <div id="hud">
  <div id="kasse"><div id="geld"><i>€</i><b id="euro">0</b></div><b id="punkte">0 P.</b></div><div id="pursuitMeter"><div id="herz"></div><div id="alarm"></div></div>
- <div id="tacho"><canvas id="gradeIcon" width="306" height="117" role="img"></canvas><span id="kmh">0</span> km/h<small id="quota"></small></div><div id="strasse"></div>
+ <div id="tacho"><canvas id="gradeIcon" width="306" height="117" role="img"></canvas><span id="kmh">0</span> km/h<small id="quota"></small></div><div id="strasse" hidden><span id="bend" role="img" hidden><svg viewBox="0 0 28 28" aria-hidden="true"><path id="bendPath" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/></svg><b id="bendMeters"></b></span><span id="roadName"></span></div>
  <button id="job"><span id="jobtext"></span><span id="dist"></span></button>
  <button id="stadt" aria-label="Stadtplan öffnen"><canvas id="mini"></canvas><i data-icon="map"></i></button>
  <button id="pause" class="round" data-icon="pause" aria-label="Pause"></button>
  <div id="active"></div><button type="button" hidden id="stop"></button><div id="chase" hidden>Verfolgungs-Fokus</div><div id="raceBar" hidden></div><div id="toast" role="status"></div><div id="fps"></div><div id="pos"></div>
 </div>
 <div id="touch"><div id="stickzone"><div id="stickbasis"><div id="stickknopf"></div></div><div id="stickhinweis">Zum Lenken ziehen</div></div></div>
-<button id="aufheulen" type="button" aria-label="Motor aufheulen" title="Motor aufheulen (H)" data-icon="rev"></button>
+<button id="aufheulen" type="button" aria-label="Motor aufheulen" title="Motor aufheulen (H)"><svg aria-hidden="true" viewBox="0 0 52 52">
+ <g fill="none" stroke="currentColor" stroke-linecap="round">
+ <path d="M7 35A20.55 20.55 0 1 1 45 35" stroke-width="4"/>
+ <path d="M35 8.5A20.55 20.55 0 0 1 46 22" stroke="#ffca53" stroke-width="4"/>
+ <path d="M10 26h3m1-10 2.4 2M26 10v3m12 3-2.4 2M42 26h-3" stroke-width="2.5"/>
+ </g>
+ <path class="revNeedle" d="M23 27 26 10 29 27Z" fill="currentColor"/>
+ <circle cx="26" cy="27" r="3.7" fill="currentColor"/>
+ <path d="M17 37h18" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+</svg></button>
 <section id="title">
  <canvas id="art" role="img" aria-label="Nino, Giulia und Totò auf ihren Rollern am Terrazzo Belvedere"></canvas>
  <div id="brand"><div class="flag"><i></i>SICILIA<i></i></div>

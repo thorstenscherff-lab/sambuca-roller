@@ -57,6 +57,7 @@
       constructor(sr, variante, seed) {
         this.sr = sr; this.rnd = zufall(seed || 1234567);
         this.gas = 0; this.tempo = 0; this.aufheulen = false;
+        this.stoss = 0; this.spitze = 0;
         this.waehle(variante || 'A');
         this.upm = this.v.leerlauf; this.phase = 0; this.periode = 1;
         this.pT = 1e9; this.pA = 0; this.pWu = 0; this.pKl = 0; this.pTau = 0.005; this.pW = 0.003; this.pKnall = 0;
@@ -67,10 +68,21 @@
         this.block();
       }
       waehle(name) { this.name = VARIANTEN[name] ? name : 'A'; this.v = VARIANTEN[this.name]; }
-      setze(p) { if (p.gas !== undefined) this.gas = Math.max(0, Math.min(1, p.gas)); if (p.tempo !== undefined) this.tempo = Math.max(0, Math.min(1, p.tempo)); if (p.aufheulen !== undefined) this.aufheulen = !!p.aufheulen; if (p.variante) this.waehle(p.variante); }
+      setze(p) {
+        if (p.gas !== undefined) {
+          this.gas = Math.max(0, Math.min(1, p.gas));
+          this.last = this.gas + (1 - this.gas) * this.stoss;
+        }
+        if (p.tempo !== undefined) this.tempo = Math.max(0, Math.min(1, p.tempo));
+        if (p.aufheulen !== undefined) {
+          if (p.aufheulen && !this.aufheulen) this.spitze = 1;
+          this.aufheulen = !!p.aufheulen;
+        }
+        if (p.variante) this.waehle(p.variante);
+      }
       zielUpm() { // CVT-Modell [A]: Gas setzt die Solldrehzahl, Fahrt hebt sie langsam an; ohne Gas schiebt der Riemen bis zur Kupplung
         const v = this.v, g = this.gas, t = this.tempo;
-        if (this.aufheulen) return v.max * 0.97; // Stand, Kupplung offen: dreht frei hoch
+        if (this.aufheulen) return v.max * (0.97 + 0.065 * g * t); // Auch bei Vollgas nicht unter die Fahrdrehzahl fallen
         if (g > 0.04) {
           const halten = v.leerlauf + (v.halten - v.leerlauf) * Math.pow(g, 0.7);
           return Math.min(v.max, halten + (v.max - v.halten) * t * g);
@@ -81,7 +93,9 @@
       block() { // Koeffizienten je 64 Samples
         const v = this.v, r01 = Math.max(0, Math.min(1, (this.upm - v.leerlauf) / (v.max - v.leerlauf))), sr = this.sr;
         this.r01 = r01;
-        const sh = 1 + v.resWandern * r01; // wärmeres Abgas → höhere Schallgeschwindigkeit
+        // Beim Aufreißen wandert die Resonanz schneller als die Kurbelwelle.
+        const sh = 1 + v.resWandern * r01 + this.stoss * (0.085 + 0.17 * this.spitze);
+        this.last = this.gas + (1 - this.gas) * this.stoss;
         this.koef = v.res.map((r, i) => bp(r[0] * sh, r[1], sr).concat([r[2] * Math.max(0.1, 1 + v.hellRes[i] * 3 * r01)]));
         let pw = 1; if (v.power[1] > 0) { const x = (r01 - v.power[0]) / (v.power[1] - v.power[0]); if (x > 0 && x < 1.3) pw = 1 + 0.6 * Math.sin(Math.min(1, x) * Math.PI * 0.5) * (this.gas > 0.3 ? 1 : 0.3); }
         this.power = pw;
@@ -90,7 +104,7 @@
         this.an = bp(1100 + 900 * r01, 1.2, sr); this.me = bp(4200 + 1500 * r01, 1.5, sr);
       }
       zuendung() { // ein Arbeitstakt: entscheidet über Zünden/Aussetzen und Stärke
-        const v = this.v, R = this.rnd, last = this.aufheulen ? 0.8 : this.gas;
+        const v = this.v, R = this.rnd, last = this.last;
         const schub = !this.aufheulen && this.gas < 0.04 && this.upm > v.leerlauf + 600;
         const leer = !this.aufheulen && this.gas < 0.04 && !schub;
         let A = 0.55 + 0.45 * Math.max(last, 0.15 + 0.5 * this.r01);
@@ -117,8 +131,23 @@
         const z = this.zielUpm();
         for (let i = 0; i < n; i++) {
           if ((this.zaehler++ & 63) === 0) {
-            const hoch = z > this.upm, tau = hoch ? (this.aufheulen ? 0.40 : 0.30) : (this.gas < 0.04 ? 0.45 : 0.35);
-            this.upm += (z - this.upm) * Math.min(1, 64 * dt / tau);
+            // Nur die steigende Flanke erzeugt die kurze Drehzahlspitze.
+            // Gedrückt halten lässt den Motor einpendeln, Loslassen die
+            // Ansaugung und Drehzahl zeitversetzt in die CVT zurückfallen.
+            const blockDt = 64 * dt;
+            let ziel = z, tau = z > this.upm ? 0.30 : (this.gas < 0.04 ? 0.45 : 0.35);
+            if (this.aufheulen || this.stoss > 0) {
+              this.stoss += ((this.aufheulen ? 1 : 0) - this.stoss) * Math.min(1, blockDt / (this.aufheulen ? 0.015 : 0.096));
+              this.spitze = this.spitze > 0.00001 ? this.spitze * (1 - blockDt / 0.155) : 0;
+              if (this.aufheulen) {
+                ziel += v.max * 0.15 * this.spitze;
+                tau = ziel > this.upm ? (this.name === 'A' ? 0.092 : 0.075) : 0.135;
+              } else {
+                if (this.upm > ziel) tau -= (tau - 0.18) * Math.min(1, 5 * this.stoss);
+                if (this.stoss < 0.001) this.stoss = this.spitze = 0;
+              }
+            }
+            this.upm += (ziel - this.upm) * Math.min(1, blockDt / tau);
             this.jagPh += 64 * dt * 2 * Math.PI * 0.8;
             this.block();
           }
@@ -136,7 +165,7 @@
             this.pT += dt;
           }
           // Abgasströmung: leises Dauerrauschen in den Topf, steigt mit Drehzahl und Last
-          x += v.strom * (0.6 + this.r01) * (0.5 + 0.5 * Math.max(this.gas, this.aufheulen ? 1 : 0)) * (R() * 2 - 1);
+          x += v.strom * (0.6 + this.r01) * (0.5 + 0.5 * this.last) * (R() * 2 - 1);
           // Resonatorbank (Topf/Auspuff)
           let y = 0;
           for (let k = 0; k < this.koef.length; k++) {
@@ -159,7 +188,7 @@
           // Ansaugrauschen, im Takt moduliert
           const nA = R() * 2 - 1, a = this.an; const oA = a[0] * nA + this.anS[0]; this.anS[0] = -a[2] * oA + this.anS[1]; this.anS[1] = a[1] * nA - a[3] * oA;
           const takt = 0.5 + 0.5 * Math.cos(2 * Math.PI * this.phase);
-          s += v.ansaug * (0.25 + (this.aufheulen ? 0.8 : this.gas)) * (0.4 + this.r01) * takt * oA * 3;
+          s += v.ansaug * (0.25 + this.last) * (0.4 + this.r01) * takt * oA * 3;
           // Mechanik: Kolben/Kette/Variator, hochfrequent, im Takt
           const nM = R() * 2 - 1, m = this.me; const oM = m[0] * nM + this.meS[0]; this.meS[0] = -m[2] * oM + this.meS[1]; this.meS[1] = m[1] * nM - m[3] * oM;
           s += v.mechanik * (0.35 + this.r01) * (0.6 + 0.4 * takt) * oM * 3;

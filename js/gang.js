@@ -261,15 +261,38 @@ function front(g,q,art){
   }
  }
  g.restore();
- let w=180+id%5*7;
- person(g,garage?2:id>=23&&id<27?3:[7,6,5,10,3,11,4,8,9,1,2,0][(id*7+Math.floor(id/3))%12],265+(id%3)*6,-1,w,id%2?1:-1);
+ // Ersatz bei Ladefehlern: Nur bekannte Rollen aus der Crew zur Fassade
+ // stellen, wenn der Beruf passt (Totò als Mechaniker, Zio Peppe als Bäcker).
+ if(garage||id>=23&&id<27)person(g,garage?2:3,265+(id%3)*6,-1,180+id%5*7,id%2?1:-1);
  box(0,124,360,34,grad(124,34,'#0e132000','#0f1729d9'));
  grain(g,360,158)
 }
+// Die Lokale benutzen ihre feste Bild-ID (0–50 ohne 8), auch in
+// gefilterten und nach Entfernung sortierten Listen. Nur das geöffnete Bild laden.
+const shopArt=new WeakMap();
 window.ladenPoster=(cv,q)=>{
- if(!cv||typeof Path2D==='undefined')return;
- cv.width=900;cv.height=395;
- const g=cv.getContext('2d');g.scale(2.5,2.5);front(g,q,q.id??(q.type==='secret'?53:q.name==='Techno Moto'?52:51))
+ if(!cv)return;
+ const id=q.type==='secret'?53:q.type==='garage'?(q.name==='Techno Moto'?52:51):q.id;
+ const fallback=()=>{
+  if(typeof Path2D==='undefined')return;
+  cv.width=900;cv.height=395;
+  const g=cv.getContext('2d');g.scale(2.5,2.5);front(g,q,id)
+ };
+ if(typeof Image==='undefined')return fallback();
+ const img=new Image();
+ shopArt.set(cv,img);
+ cv.width=756;cv.height=332;
+ // Bei schnellem Wechsel zwischen Läden keine alte Antwort einblenden.
+ img.onload=()=>{
+  if(shopArt.get(cv)!==img)return;
+  shopArt.delete(cv);
+  cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height)
+ };
+ img.onerror=()=>{
+  if(shopArt.get(cv)!==img)return;
+  shopArt.delete(cv);fallback()
+ };
+ img.src='daten/botteghe/'+String(id).padStart(2,'0')+'.webp'
 };
 
 window.crewArt=(cv,id,won)=>{
