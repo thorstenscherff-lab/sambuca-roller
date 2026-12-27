@@ -53,6 +53,29 @@ function filter(t,u,v){
  let a=i32((u-f32(x))*256),b=i32((v-f32(y))*256);
  return mix(mix(texel(t,x,y),texel(t,x+1,y),a),mix(texel(t,x,y+1),texel(t,x+1,y+1),a),b)
 }
+// Sample both ground covers across the narrow boundary of a planting bed.
+// The sampler is never used on the asphalt, curb or painted road.
+function garden(t,x,y){
+ if(t<8||t>13)return filter(t,x,y);
+ const u=x*.91+y*.39,v=y*.91-x*.39;
+ let c=filter(1,u,v);
+ if(t===11||t===10)c=mix(c,filter(7,u*.79,v*.79),t===11?159:92);
+ let r=c&255,g=(c>>8)&255,b=(c>>16)&255;
+ if(t===11)return rgba(min(255,r+7),min(255,g+3),b);
+ if(t===10)return rgba((r*11)>>4,(g*12)>>4,(b*10)>>4);
+ if(t===12)return rgba((r*5)>>4,(g*7)>>4,(b*6)>>4);
+ if(t===9)return rgba((r*10)>>4,(g*10)>>4,(b*9)>>4);
+ if(t===8)return rgba((r*10)>>4,(g*12)>>4,(b*11)>>4);
+ return rgba((r*9)>>4,(g*12)>>4,(b*10)>>4)
+}
+function boundary(t,x,y,where,fu,fv){
+ const n=i32(load_u8(where+1))&15,s=i32(load_u8(where+4096))&15,d=i32(load_u8(where+4097))&15;
+ const a=garden(t,x,y);
+ if(t===n&&s===t&&d===t)return a;
+ const b=n===t?a:garden(n,x,y),c=s===t?a:s===n?b:garden(s,x,y),z=d===t?a:d===n?b:d===s?c:garden(d,x,y);
+ const k=i32(Math.min(1,Math.max(0,(fu-.22)*1.8))*256),j=i32(Math.min(1,Math.max(0,(fv-.22)*1.8))*256);
+ return mix(mix(a,b,k),mix(c,z,k),j)
+}
 // Screen space triangle interpolation. Depth increases with altitude.
 function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
  if(y2<=0||y>=f32(height))return;
@@ -78,12 +101,13 @@ function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
    let color=solid;
    if(ty>=0){
     let uu=a,vv=h;
-    let m=ty&127,light=128;
+    let m=ty&127,light=128,land=0,baseTex=0;
     if(!ty){
      const sx=(uu-640)*3,sy=(vv-260)*3;
      const X=i32(sx),Y=i32(sy),where=MAP+X+(Y<<12);
      const index=u32(X)<4096&&u32(Y)<4096?i32(load_u8(where)):1;
      m=index&15;
+     if(m>=8&&m<=13){land=m;m=1}
      // Keep the material ID discrete. Only the intensity crosses texel
      // boundaries, so cast shadows do not staircase along diagonal streets.
      let shadow=index>>4;
@@ -95,7 +119,7 @@ function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
       }else shadow=shadow<<2
      }else shadow=shadow<<2;
      light=128-shadow;
-     if(u32(X)<4093 && u32(Y)<4093 && m<8){
+     if(u32(X)<4093 && u32(Y)<4093 && (m<8||m===14||m===15)){
       const U=(uu-640)*1.5,V=(vv-260)*1.5;
       const r=ROAD+i32(U)+2048*i32(V);
       const cu=U-f32(i32(U)),cv=V-f32(i32(V));
@@ -122,8 +146,11 @@ function triangle(x,y,q,u,v, x1,y1,q1,u1,v1, x2,y2,q2,u2,v2, ty,tint){
       }
      }
      uu=(uu-640)*19.2;vv=(vv-260)*19.2;
+     if(u32(X)<4095&&u32(Y)<4095&&(m===1||m===2||m>=14)){
+      baseTex=boundary(land?land:m,uu,vv,where,sx-f32(X),sy-f32(Y))
+     }
     }
-    const px=!cut?filter(m,uu,vv):texel(m,i32(uu),i32(vv));
+    const px=baseTex?baseTex:!cut?filter(m,uu,vv):texel(m,i32(uu),i32(vv));
     if(cut&&(px>>>24)<115)continue;
     let rr=min(255,((px&255)*red*light)>>14);
     let gg=min(255,(((px>>8)&255)*green*light)>>14);

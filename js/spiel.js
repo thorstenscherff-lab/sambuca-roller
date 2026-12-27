@@ -1,4 +1,4 @@
-/* Sambuca Roller, Version 7.13. Eigener Code, keine Fremdbibliothek.
+/* Sambuca Roller, Version 7.18. Eigener Code, keine Fremdbibliothek.
    Karte: © OpenStreetMap-Mitwirkende, ODbL (daten/sambuca.js, erzeugt mit werkzeuge/baue_daten.py). */
 'use strict';
 (function () {
@@ -7,7 +7,7 @@ const tr=window.SR.t;
 const optionsQuery=Scores.enabled?'':location.search;
 [tr('Himmelblau','Sky blue','Azzurro'),tr('Rot','Red','Rosso'),tr('Mint','Mint','Menta'),tr('Anthrazit','Charcoal','Antracite')].forEach((label,i)=>S1.colors[i][0]=label);
 const T0 = performance.now();
-const VERSION = 'v7.13';
+const VERSION = 'v7.18';
 const FARBE = {
   feld: '#a7a466', feldDunkel: '#8f9152', baum: '#4f5a2b', baumHell: '#66733a', // V5 (t943u): Wiese statt „Wüste“ [A]
   ortsgrund: '#a99a7e', ortsgrundFuge: '#9a8b70', pflaster: '#b3a486', park: '#6f7b3d', platz: '#d8c8a0', platzFuge: '#c2b08a',
@@ -57,13 +57,59 @@ function w2ll(x, y) { const m = D.meta; return [m.lat0 - (y + m.y0) / m.mlat, m.
 spiel.ll2w = (a, b) => ll2w(a, b); spiel.w2ll = (a, b) => w2ll(a, b);
 
 // ---------- Daten vorbereiten ----------
+const navarroFront={x:1519.38,y:832.95,a:.39387,w:3.85};
+const sanGiorgio={x:1522.27,y:850.29,r:3.92,a:.73,
+ square:[1535,850.4,1531.4,846.7,1528.2,844.9,1523.9,843.4,1519.4,844.5,1516.5,847,1514.1,850.9,1512.4,856.2,1511,863.6]};
+function onPortal(x,y,pad=0){
+ const {x:a,y:b,r}=sanGiorgio;
+ return (x-a)**2+(y-b)**2<(r+pad)**2
+}
+let streets;
+// Source keys always address the original section order before the eave sort.
+const survey=window.SR_SURVEY;
+const plantBase={garden:8,grove:9,orchard:10,dry:11,hedge:12,park:13,paved:2,grass:8,pitch:13};
+const plantTint={garden:'#52753598',grove:'#6b702dae',orchard:'#97713294',dry:'#cc995bc5',hedge:'#394e26dd',park:'#486c30b0',grass:'#62783a8e',pitch:'#7e8d3885'};
+let gardens=[];
+function prepareTown(){
+ // Preserve texture seeds outside the rebuilt blocks, even when the number
+ // of units changes. Collision stays on the exterior shell of each block.
+ D.gebaeude.push(survey.newBlock);
+ let offset=0;
+ for(const [i,b] of D.gebaeude.entries()){
+  b.formerOffset=offset;offset+=survey.origin[i];
+  if(survey.replace[i]){b.d=survey.replace[i];b.renewed=true}
+ }
+ VITA.roofs=survey.parties;
+ for(const [i,j,t,r,f,s] of survey.type){
+  const q=D.gebaeude[i].d[j];
+  if(t!=null)q.t=t;
+  if(r!=null)q.r=r;
+  if(f!=null)q.f=f;
+  if(s!=null)q.s=s;
+  if(q.t===2)q.f=0
+ }
+ for(const [i,t,r,f] of survey.joined){
+  const b=D.gebaeude[i];b.sharedRoof=true;
+  for(const q of b.d){
+   q.t=t;q.r=r??b.a;q.f=f??0
+  }
+ }
+ const {patches,removeFl,trees}=survey.green;
+ D.flaechen=D.flaechen.filter((_,idx)=>!removeFl.includes(idx));
+ gardens=patches.map(f=>({...f,bb:bboxVon(f.p)}));
+ // Only render land cover. Do not feed outlying polygons to navigation
+ // or to the parking and traffic queries that run in every frame.
+ window.SAMBUCA_V61.baeume_gen=trees.map(([x,y,r,t])=>({c:[x,y],r,t}))
+}
 function vorbereiten() {
+  prepareTown();
+  streets=window.SR_STRADE(D);
   W = D.meta.breite; H = D.meta.hoehe;
   corsoN = D.namen.indexOf('Corso Umberto I'); BELEBT_N = new Set([corsoN, D.namen.indexOf('Viale Antonio Gramsci')].filter((n) => n >= 0));
   gitterGeb = neuesGitter(); gitterStr = neuesGitter();
   geb = D.gebaeude.map((b, i) => { const bb = bboxVon(b.p); insGitter(gitterGeb, bb, i, 4);
-    const d = (b.d || []).map((q, j) => { const qb = bboxVon(q.p); return { ...q, j, bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
-    return { ...b, bb, k: b.p, rahmen: dachRahmen(b, bb), d }; }); // V6.1 Korr. 13:49: Kollision = gezeichneter OSM-Umriss p (vorher vereinfachtes k bei 281 Häusern: 402,8 m² Dach lagen außerhalb der Kollision)
+    const d = (b.d || []).map((q, j) => { const qb = bboxVon(q.p); return { ...q, j, surveyCm:survey.h[i][j], bb: qb, rahmen: dachRahmen({ p: q.p, a: q.r }, qb) }; }).sort((u, v) => u.h - v.h);
+    return { ...b, bb, mapIndex:i, k: b.p, rahmen: dachRahmen(b, bb), d }; }); // V6.1 Korr. 13:49: Kollision = gezeichneter OSM-Umriss p (vorher vereinfachtes k bei 281 Häusern: 402,8 m² Dach lagen außerhalb der Kollision)
   str = D.strassen.map((s, i) => { const bb = bboxVon(s.p); insGitter(gitterStr, bb, i, s.b); return { ...s, surface: window.BELAG[i], bb, name: s.n >= 0 ? D.namen[s.n] : '' }; });
   prepareRelief();
   const joins=new Map();
@@ -87,6 +133,10 @@ function vorbereiten() {
   // Nur für die Kostenmessung: ?ohne=veg,pers,szen schaltet Vegetation, Personen bzw. Dachszenen ab (Standard: alles an)
   { const o = new Set(((optionsQuery.match(/[?&]ohne=([^&]*)/) || [])[1] || '').split(',')); if (o.has('veg')) V5 = { ...V5, baeume_gen: [], baeume_osm: [] }; if (o.has('szen')) V5 = { ...V5, dachszenen: [] }; if (o.has('pers')) V5 = { ...V5, menschen: [] }; }
   kern=V5.kern.slice();
+  // Eastern forecourt, upper garden and access roads 516/518. The old
+  // notch in the game limit clipped the entire entrance to the car park.
+  if(kern[0]===1657.2 && kern[18]===1671.8)
+   kern.splice(0,18,1690.5,454.3,1675.9,435.2,1666.4,426.4,1651.6,419.3);
   const edge=kern.findIndex((x,i)=>i%2===0&&x===1777.3&&kern[i+1]===724.6);
   if(edge!==-1)kern.splice(edge+2,0,1777,706,1783.3,700.8,1783.3,694.2,1781.2,688.1,1784.3,686,1784.3,682.4,1782.1,680.5,1776.9,681.7,1756.4,680.1,1750,680.4); kernBB = bboxVon(kern);
   // V6.1 Korr. 13:49: Kollisionsumrisse je Haus (kr). An echten Durchgängen: Haus minus Röhre der gezeichneten Bogenbreite (baue_v61.py, kgeb)
@@ -95,15 +145,25 @@ function vorbereiten() {
   // roof model. Never let old rooftop tables override the actual material.
   const decks=new Set(roofs.filter(q=>q.t===2&&q.home.kind!=='poste').map(q=>q.blockId+':'+q.j));
   VITA.roofs=VITA.roofs.filter(t=>decks.has(t[4]+':'+t[5]));
+  // Piazza Navarro. Clear the island and align the tables with the two
+  // map sections on the north side reserved for the Navarro frontage.
+  VITA.spots=VITA.spots.filter(t=>Math.hypot(t[0]-sanGiorgio.x,t[1]-sanGiorgio.y)>5);
+  for(const [u,i] of [[-2.21,3],[.21,4],[2.69,5]]){
+    const {x,y,a}=navarroFront;
+    const c=Math.cos(a),s=Math.sin(a);
+    const px=x+u*c-1.96*s,py=y+u*s+1.96*c;
+    if(!VITA.spots.some(t=>t[0]===px&&t[1]===py))VITA.spots.push([px,py,a,1.14,i])
+  }
   V5={...V5,dachszenen:V5.dachszenen.filter(t=>decks.has(t.geb+':'+t.j))};
-  SZENEN_DACH = new Set((V5.dachszenen || []).filter((d) => d.j !== undefined).map((d) => d.geb * 100 + d.j));
-  for(let q of VITA.roofs)SZENEN_DACH.add(q[4]*100+q[5]);
+  SZENEN_DACH = new Set((V5.dachszenen || []).filter((d) => d.j !== undefined).map((d) => d.geb * 1000 + d.j));
+  for(let q of VITA.roofs)SZENEN_DACH.add(q[4]*1000+q[5]);
   // V6-Orte (Polizia, Werkstatt Via Catena) an die bestehende Ortsliste hängen; Schild ist Gattungsname [T] t950u/t951u
   if (V5.orte && V5.orte.length) {
     const alt = D.orte || [];
     D.orte = alt.concat(V5.orte.filter((o) => !alt.some((a) => Math.hypot(a.c[0] - o.c[0], a.c[1] - o.c[1]) < 4)));
   }
   for(let q of D.orte)if(q.t==='werkstatt')q.schild=q.geb===1077907525?'Techno Moto':'Cannata Motori';
+  prepareStreets();
   baeumeSaeen();
   muenzenKandBauen();openTerrace();
 }
@@ -114,18 +174,53 @@ function dachRahmen(b, bb) {
   for (let i = 0; i < b.p.length; i += 2) { const dx = b.p[i] - cx, dy = b.p[i + 1] - cy; const u = dx * c + dy * s, v = -dx * s + dy * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
   return { cx, cy, x0, x1, y0, y1 };
 }
-// Bäume nur außerhalb des Ortes, eigene Grafik, Lage zufällig [A]
+// Surveyed trees and crowns inferred from repeat observations.
 let baeume = [], gitterBaum;
 function baeumeSaeen() {
-  // V5 (t943u/t944u/t945u): Bäume im Kern aus OSM (natural=tree, echte Lage) und generiert (Seed fest, werkzeuge/baue_v5.py) [A].
+  // Tree positions include mapped points. Species and canopy radii are approximations.
   // Außerhalb des Kerns zeichnet zeichneUmland() Weinreben und Olivenhaine (generiert nach [T] t944u). Kein Luftbild.
   gitterBaum = neuesGitter(); baeume = [];
   for (const b of V5.baeume_osm) baeume.push([b.c[0], b.c[1], Math.min(3.0 + hash(b.id % 100000) * 1.4, b.rm ?? 99), 'osm']); // V6.1: Krone endet 0,6 m vor der Straßenfläche (rm aus baue_v61.py)
-  for (const b of V5.baeume_gen) baeume.push([b.c[0], b.c[1], b.r, b.t]);
+  for (const b of V5.baeume_gen) if(!onPortal(b.c[0],b.c[1],b.r))baeume.push([b.c[0], b.c[1], b.r, b.t]);
   if(V5.baeume_gen.length){
    // Umbrella pine on the west forecourt. The shrubs are inside the low retaining wall.
    baeume.push([1574.5,502.9,4.52,'pignone'],[1572.4,499.6,2.52,'pignone']);
    for(let j=0;j<7;j++)baeume.push([1581.1+j*2.35,508.34-j*.96,1.05+(j%3)*.10,j%3===0?'oleander':'lentisco'])
+  }
+  if(V5.baeume_gen.length){
+   // Keep the protected street line and sight lines to stopping places clear.
+   const {corso,gramsci,delfino}=streets;
+   baeume=baeume.filter(([x,y,r])=>{
+    const d=corso.near(x,y);
+    if(d.d<9.3||delfino.near(x,y).d<5.55||gramsci.near(x,y).d<5.9||aufDach(x,y)||aufFahrbahn(x,y,.04))return false;
+    if(fl.some(f=>f.t==='pitch'&&punktInPoly(x,y,f.p)))return false;
+    return !streets.bays.some(p=>Math.abs(p.x-x)<3&&Math.abs(p.y-y)<3&&Math.hypot(p.x-x,p.y-y)<2.54)
+   });
+   for(const side of [-1,1])for(let i=14;i<678;i+=7.75){
+    const t=i+hash(345*i)*1.6;
+    const {x,y}=corso.at(t,side*(side>0?8.62:4.29));
+    if(abstandGeb(x,y)<1.07||aufFahrbahn(x,y,.02)||VITA.spots.some(q=>Math.hypot(q[0]-x,q[1]-y)<2.9)||
+       streets.bays.some(p=>Math.hypot(p.x-x,p.y-y)<2.75))continue;
+    const r=1.13+hash(i+81)*.72;
+    baeume.push([x,y,r,hash(i+10)>.78?'oleander':'arancio'])
+   }
+  }
+  // Fill the low hedges visible at the fork. Respect the open kerb and
+  // the building's footprint, even where an orthophoto projects the crown.
+  if(V5.baeume_gen.length)for(const bed of gardens)if(bed.t==='hedge'){
+   const [x,y,X,Y]=bed.bb;
+   for(let a=x+.33;a<X;a+=.83)for(let b=y+.34;b<Y;b+=.82){
+    if(!punktInPoly(a,b,bed.p)||aufDach(a,b)||aufFahrbahn(a,b,.72))continue;
+    const pos=streets.delfino.near(a,b);
+    let u=a,v=b;
+    if(pos.d<7.6&&pos.z>0){
+     const n=streets.delfino.at(pos.h,7.36+hash(a*b)*.38);u=n.x;v=n.y
+    }
+    if(aufDach(u,v)||aufFahrbahn(u,v,.62)||abstandGeb(u,v)<.5||
+        baeume.some(q=>Math.abs(u-q[0])<2&&Math.hypot(u-q[0],v-q[1])<.56)||
+        streets.bays.some(q=>Math.hypot(u-q.x,v-q.y)<2.57))continue;
+    baeume.push([u,v,.62+hash(a+b)*.34,hash(a*v)<.91?'lentisco':'oleander'])
+   }
   }
   baeume.forEach((b, i) => insGitter(gitterBaum, [b[0], b[1], b[0], b[1]], i, b[2] + 2));
 }
@@ -162,9 +257,14 @@ function zeichneKachel(tx, ty) {
   g.strokeStyle = pattern(g,'walk',s); g.beginPath(); for (const t of ss) { if (!t.imOrt || t.c === 'footway' || t.c === 'path' || t.c === 'steps' || t.c === 'track') continue; for (const q of t.ogP) pfad(g, q, s, ox, oy); } g.lineWidth = 18 * s; g.stroke();
   g.fillStyle = FARBE.ortsgrundFuge; g.globalAlpha = .35; for (let i = 0; i < 260; i++) { const h1 = hash(tx * 3571 + ty * 6007 + i * 17), h2 = hash(h1 * 1e9 + 7); g.fillRect(h1 * KACHEL_PX, h2 * KACHEL_PX, .5 * s, .35 * s); } g.globalAlpha = 1;
   // 3 Flächen
-  for (const f of fl) { if (!im(f.bb, 2)) continue; g.beginPath(); pfad(g, f.p, s, ox, oy); g.closePath();
-    g.fillStyle = f.t === 'platz' ? pattern(g,'cobblestone',s) : f.t === 'parking' ? FARBE.parkplatz : f.t === 'cemetery' ? FARBE.friedhof : FARBE.park; g.fill();
+  for (const f of gardens.concat(fl)) { if (!im(f.bb, 2)) continue; g.beginPath(); pfad(g, f.p, s, ox, oy); g.closePath();
+    if(plantTint[f.t]){g.fillStyle=pattern(g,'grass',s);g.fill();g.fillStyle=plantTint[f.t];g.fill();continue}
+    g.fillStyle = f.t==='paved'?pattern(g,'walk',s):f.t === 'platz' ? pattern(g,'cobblestone',s) : f.t === 'parking' ? FARBE.parkplatz : f.t === 'cemetery' ? FARBE.friedhof : FARBE.park; g.fill();
     if (f.t === 'platz') { g.save(); g.clip(); g.strokeStyle = FARBE.platzFuge; g.lineWidth = Math.max(1, .12 * s); const st = 1.6 * s; g.beginPath(); for (let x = -((ox * s) % st); x < KACHEL_PX; x += st) { g.moveTo(x, 0); g.lineTo(x, KACHEL_PX); } for (let y = -((oy * s) % st); y < KACHEL_PX; y += st) { g.moveTo(0, y); g.lineTo(KACHEL_PX, y); } g.stroke(); g.restore(); g.beginPath(); pfad(g, f.p, s, ox, oy); g.closePath(); g.strokeStyle = FARBE.rand; g.lineWidth = .35 * s; g.stroke(); }
+  }
+  for(const {p,id} of streets.walks)if(ss.includes(str[id])){
+   g.beginPath();pfad(g,p,s,ox,oy);g.closePath();g.fillStyle=pattern(g,'walk',s);g.fill();
+   if(id===104||id===446){g.fillStyle=id===104?'#b35b4f55':'#f1e6c63c';g.fill()}
   }
   // Gemeinsame Bordkante vor dem Fahrbahnbelag. Keine Rahmen quer durch Einmündungen.
   const rank=t=>t.n===corsoN?9:BELEBT_N.has(t.n)?8:surface(t)==='asphalt'?6:t.c==='residential'?5:t.c==='steps'?1:2;
@@ -186,26 +286,15 @@ function zeichneKachel(tx, ty) {
   for(let t of roads)if(rank(t)>2)paintWay(t,t.b+.22,'#60514a');
   for(let t of roads)if(t.n===corsoN)paintWay(t,t.b,'#d6cdb6');
   for(let t of roads){
-   paintWay(t,t.n===corsoN?t.b-1.2:t.b,pattern(g,surface(t),s));
+   paintWay(t,t.b,pattern(g,surface(t),s));
+   if(t.asphaltFrom)paintWay({p:t.p.slice(t.asphaltFrom),ends:[]},t.b,pattern(g,'asphalt',s));
   }
-  // Randsteine mit Fugen, freie Öffnungen an den Kreuzungen des Corso.
-  for(const t of roads)if(t.n===corsoN){
-   for(let j=0;j<t.p.length-2;j+=2){
-    const x=t.p[j],y=t.p[j+1],dx=t.p[j+2]-x,dy=t.p[j+3]-y,L=Math.hypot(dx,dy);
-    if(L<2||Math.min(x,x+dx)>ox+km+6||Math.max(x,x+dx)<ox-6||Math.min(y,y+dy)>oy+km+6||Math.max(y,y+dy)<oy-6)continue;
-    g.save();g.translate((x-ox)*s,(y-oy)*s);g.rotate(Math.atan2(dy,dx));g.scale(s,s);
-    for(let f of [-1,1]){
-     g.save();g.scale(1,f);g.translate(0,t.b/2-.6);
-     for(let i=.06;i<L-.2;i+=1.04){
-      let len=Math.min(L-i,1.01);g.fillStyle='#291e24b3';g.fillRect(i,-.079,len,.17);
-      g.fillStyle=hash(i+x)>.55?'#af9c81':'#dec59c';g.fillRect(i,.031,len,.48);
-      g.fillStyle='#fff0c1';g.fillRect(i,.031,len,.082);
-      if(hash(Math.floor(x+i)+y)<.036){g.fillStyle='#181e24';g.fillRect(i,-.46,len,.42);g.fillStyle='#816c50';for(let j=1;j<5;j++)g.fillRect(i+j*len/5,-.43,.045,.36)}
-     }
-     g.restore()
-    }
-    g.restore()
-   }
+  // The bay surface joins the street before any white dividers are painted.
+  for(const b of streets.bays)if(b.x>=ox-5&&b.x<ox+km+5&&b.y>=oy-5&&b.y<oy+km+5){
+   g.beginPath();pfad(g,b.p,s,ox,oy);g.closePath();g.fillStyle=pattern(g,surface(str[b.id]),s);g.fill()
+  }
+  for(const {p} of streets.paint)if(p[0]>=ox-8&&p[0]<ox+km+8&&p[1]>=oy-8&&p[1]<oy+km+8){
+   g.beginPath();pfad(g,p,s,ox,oy);g.closePath();g.fillStyle='#ffefd5b8';g.fill()
   }
   for(let t of roads)if(t.c==='steps'||t.c==='secondary'||t.c==='tertiary'){
     const steps=t.c==='steps';g.beginPath();pfad(g,t.p,s,ox,oy);
@@ -322,28 +411,28 @@ function zeichneParzellen(g, b, s, ox, oy) {
     g.restore();return
   }
   const lw = (m, min = 1) => Math.max(min, m * s);
-  for (const q of b.d) {
+  for (const q of b.envelope?[b.envelope]:b.d) {
     const margin=1.6;
     if(q.bb[2]<ox-margin||q.bb[3]<oy-margin||q.bb[0]>ox+KACHEL_PX/s+margin||q.bb[1]>oy+KACHEL_PX/s+margin)continue;
-    const szDach = q.t === 2 && SZENEN_DACH.has(b.i * 100 + q.j);  // V6.1 (G): Dach mit Szene weiß
+    const szDach = q.t === 2 && SZENEN_DACH.has(b.i * 1000 + q.j);  // V6.1 (G): Dach mit Szene weiß
     const pal = szDach ? DACH.weiss : q.t === 2 ? DACH.flach : q.t === 1 ? [DACH.terraRinne] : [DACH.tonRinne];
     g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.fillStyle = pal[q.c % pal.length]; g.fill();
     const R0 = q.rahmen; g.save(); g.clip();
     g.translate((R0.cx - ox) * s, (R0.cy - oy) * s); g.rotate(q.r);
-    const X0 = R0.x0 * s - 2, X1 = R0.x1 * s + 2, Y0 = R0.y0 * s - 2, Y1 = R0.y1 * s + 2, ym = (R0.y0 + R0.y1) / 2 * s;
+    const X0 = R0.x0 * s - 2, X1 = R0.x1 * s + 2, Y0 = R0.y0 * s - 2, Y1 = R0.y1 * s + 2, ym = ((R0.y0+R0.y1)/2+(R0.y1-R0.y0)*(q.copertura[5]/1000))*s;
     const ca = Math.cos(q.r), sa = Math.sin(q.r);
     const licht = (vx, vy) => (vx * ca - vy * sa) * LICHT[0] + (vx * sa + vy * ca) * LICHT[1];
     const ton = (w) => w > 0 ? 'rgba(255,236,206,.10)' : 'rgba(30,10,0,.20)';
     const hid = b.i * 131 + q.c * 7 + Math.round(R0.cx * 10);
     if (q.t === 2) { // Flachdach grau: Plattenfugen, Brüstung, Wassertank, Antenne
       flatRoof(g,s,hid,X0,Y0,X1-X0,Y1-Y0,szDach);
-      if(!szDach&&hash(q.roofIndex+202)>=.36){flatProps(g,s,hid,X0,Y0,X1-X0,Y1-Y0);weather(g,s,hid,X0,Y0,X1-X0,Y1-Y0,false)}
+      if(!q.street&&!q.equipment&&!szDach&&hash(q.visualId+202)>=.36){flatProps(g,s,hid,X0,Y0,X1-X0,Y1-Y0);weather(g,s,hid,X0,Y0,X1-X0,Y1-Y0,false)}
       g.restore();
       g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = ['#d4cfc0','#b9ac9c','#968b81'][Math.floor(hash(hid+12)*3)]; g.lineWidth = lw(.28); g.stroke();
       const fl = (R0.x1 - R0.x0) * (R0.y1 - R0.y0);
-      if (!szDach && fl > 30 && hash(q.roofIndex+202)>=.36 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
+      if (!q.street&&!q.equipment&&!szDach && fl > 30 && hash(q.visualId+202)>=.36 && hash(hid + 5) < .3) { const ax = (R0.cx - ox) * s, ay = (R0.cy - oy) * s, L = 1.1 * s; g.strokeStyle = '#1e1e1e'; g.lineWidth = lw(.06); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + L * .8, ay + L * .6); for (let j = 0; j < 4; j++) { g.moveTo(ax + L * .2 * j - .25 * s, ay + L * .15 * j + .25 * s); g.lineTo(ax + L * .2 * j + .25 * s, ay + L * .15 * j - .25 * s); } g.stroke(); }
     } else {
-      g.fillStyle=roofTexture(g,q.t,s,Math.floor(hash(hid+15)*4));
+      g.fillStyle=roofTexture(g,q.t,s,(q.copertura[0]-16)%4);
       g.fillRect(X0,Y0,X1-X0,Y1-Y0);
       if (q.f === 1) { // Pultdach: eine Fläche, hohe Kante mit Mörtel
         g.fillStyle = ton(licht(0, q.s)); g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
@@ -363,6 +452,14 @@ function zeichneParzellen(g, b, s, ox, oy) {
       ageRoof(g,s,hid,X0,Y0,X1-X0,Y1-Y0,ym);weather(g,s,hid,X0,Y0,X1-X0,Y1-Y0,true);if (q.t === 0) { g.fillStyle = DACH.flechte; for (let j = 0; j < 3; j++) { const u = hash(hid * 3 + j), v = hash(hid * 5 + j * 3); if (u < .55) { g.beginPath(); g.arc(X0 + u / .55 * (X1 - X0), Y0 + v * (Y1 - Y0), (.2 + v * .3) * s, 0, 7); g.fill(); } } }
       g.restore();
     }
+    if(q.copertura){
+      const [,r,gc,b]=q.copertura;
+      g.save();g.beginPath();pfad(g,q.p,s,ox,oy);g.closePath();
+      g.globalCompositeOperation='multiply';
+      g.fillStyle='rgb('+[r,gc,b].map(n=>Math.min(255,n*2)).join(',')+')';g.fill();
+      g.globalCompositeOperation='screen';
+      g.fillStyle='rgb('+[r,gc,b].map(n=>Math.max(0,Math.round((n-128)*.72))).join(',')+')';g.fill();g.restore()
+    }
     g.beginPath(); pfad(g, q.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.15);g.stroke();
     // In der Umgebung höherer Dächer erreicht weniger Himmelslicht den Innenhof.
     if(q.skylight===undefined){
@@ -373,7 +470,17 @@ function zeichneParzellen(g, b, s, ox, oy) {
      q.skylight=clamp((q.eave-q.baseZ-7)*.033+.022*(sum/Math.max(1,w)-1),-.12,.15)
     }
     g.fillStyle=q.skylight>0?'#ffd596':'#211835';g.globalAlpha=Math.abs(q.skylight);g.fill();g.globalAlpha=1;
-    roofFurniture(g,q,s,ox,oy);
+    if(!q.street&&!q.equipment)roofFurniture(g,q,s,ox,oy);
+    if(q.equipment){
+     g.save();g.beginPath();pfad(g,q.p,s,ox,oy);g.closePath();g.clip();
+     for(const e of q.equipment){
+      g.beginPath();pfad(g,e.p,s,ox,oy);g.closePath();
+      g.shadowColor='#221e29a6';g.shadowOffsetX=e.h*s*.31;g.shadowOffsetY=e.h*s*.24;
+      g.fillStyle=e.rgb||'#d6c6ab';g.fill();g.shadowColor='transparent';
+      g.strokeStyle='#504335';g.lineWidth=lw(e.feature?.08:.15);g.stroke()
+     }
+     g.restore()
+    }
     roofEdge(g,q,s,ox,oy,hid);
   }
   g.beginPath(); pfad(g, b.p, s, ox, oy); g.closePath(); g.strokeStyle = DACH.tinte; g.lineWidth = lw(.3, 1.5); g.stroke();
@@ -554,38 +661,149 @@ function arches(g,s,ox,oy,projectY=null,span=512){
   g.restore()
  }
 }
+// Piazza Baldi Centellis → Terrazzo Belvedere. Local metres, traced against
+// the orthophoto. The stair rhythms and paving colours are visual estimates.
+// The walking surface, route and camera all continue to follow the same DEM.
 function panorama(g,s,ox,oy,projectY=null){
- if(!projectY&&(ox>1795||oy>715||ox+512/s<1742||oy+512/s<675))return;
+ if(!projectY&&(ox>1795||oy>715||ox+512/s<1734||oy+512/s<675))return;
  const t=fl.find(f=>f.name==='Terrazzo Belvedere');
+ const py=projectY||((x,y)=>y);
+ const plan=p=>p.map((v,k)=>k%2?py(p[k-1],v):v);
  g.save();g.scale(s,s);g.translate(-ox,-oy);
  const path=(p,c,w)=>{g.beginPath();pfad(g,p,1,0,0);g.lineWidth=w;g.strokeStyle=c;g.stroke()};
- // Sitzsteine, alte Abdeckplatten und Schatten entlang der Kante.
+ const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+ const poly=(p,c)=>{g.beginPath();pfad(g,p,1,0,0);g.closePath();g.fillStyle=c;g.fill()};
+ const beam=(x,y,dx,dy,w,c)=>path([x,y,x+dx,y+dy],c,w);
+ const fade=(a,b,c,d,from,to)=>{const f=g.createLinearGradient(a,b,c,d);f.addColorStop(0,from);f.addColorStop(1,to);return f};
+ g.lineCap='butt';g.lineJoin='round';
+ // Pale stone plaza. Pattern origin and all wear marks stay in world space
+ // so neighbouring cached tiles share grout lines, even during zoom changes.
+ g.save();
+ poly(plan(t.p),'#c3b39f');g.clip();
+ g.save();g.translate(1751,py(1751,701));g.rotate(-.375);g.scale(1/27,1/27);
+ g.globalAlpha=.32;rect(-22*27,-20*27,62*27,50*27,pattern(g,'paving_stones',22));
+ g.restore();
+ for(let i=0;i<42;i++){
+  const x=1745+39*hash(187*i+819),y=py(x,681+31*hash(411*i+186)),r=.5+3.1*hash(377*i);
+  const a=g.createRadialGradient(x,y,0,x,y,r);a.addColorStop(0,i%3?'#fff5ce26':'#55463823');a.addColorStop(1,'#afa28f00');
+  rect(x-r,y-r,2*r,2*r,a)
+ }
+ // Shadows along the two houses at the head of the ascent.
+ for(const p of [[1745.2,687.1,1749.3,697,1753.6,698.7,1750,689.7],
+                 [1752.8,704.9,1755.4,710.8,1759.4,713,1756.6,706.7]]){
+  poly(plan(p),'#26213650')
+ }
+ g.restore();
+ // Broad steps and landings between the two houses. Clip the south edge
+ // behind the projected eaves, instead of painting on the adjoining roofs.
+ g.save();
+ const southern=projectY?2.36:0;
+ const boundary=plan([1735,703,1742.6,699.2,1749.3,697,1756.2,694.3,1759.6,701.9,1752.8,704.9,1744.4,708.7,1737.3,711]);
+ for(const j of [11,13])boundary[j]-=southern;
+ g.beginPath();pfad(g,boundary,1,0,0);g.closePath();g.clip();
+ const start=py(1740.3,705.1),end=py(1751.1,700.8);
+ g.translate(1740.3,start);g.rotate(Math.atan2(end-start,10.8));
+ // Leave room for the visible front of the south building. A short
+ // threshold covers the end of the generic rounded road surface beneath.
+ g.translate(0,-1.02);g.scale(1,.854);
+ const reach=19.8;
+ // Edge stones over the curved end of the asphalt on the lower side.
+ rect(-2.87,3.54,8.5,1.49,'#78624e');
+ for(let i=0;i<7;i++){
+  const u=-2.86+i*1.22;
+  rect(u,3.67,1.17,1.16,i%2?'#b9a082':'#b1997e');
+  rect(u,3.7,1.17,.48,'#d7c09d');
+  rect(u,4.22,1.17,.07,'#6d5645');
+ }
+ rect(-2.86,3.7,8.5,.09,'#f3d9ad');
+ rect(-2.87,-3.72,.87,7.44,'#99846d');
+ for(let i=0;i<7;i++){
+  rect(-2.82,-3.7+1.06*i,.79,1.015,i%2?'#c3ab8b':'#d6bd9a');
+  rect(-2.82,-3.7+1.06*i,.073,1.015,'#f8eaca')
+ }
+ rect(-2,-3.72,reach,7.44,'#c9b9a2');
+ for(let i=0;i<9;i++){
+  const x=-2+2.2*i;
+  rect(x,-3.72,2.2,7.44,i%2?'#cebea6':'#d9cab0');
+  for(let j=0;j<7;j++){
+   const y=-3.6+(j+.1)*1.1-.27*(i%2);
+   rect(x,y,2.2,.044,'#8f78604d')
+  }
+  for(let j=0;j<3;j++){
+   const u=x+j*.39;
+   rect(u,-3.72,.4,7.44,'#897464');
+   rect(u+.11,-3.72,.275,7.44,j===0?'#eadcc2':'#dfceaf');
+   rect(u+.102,-3.72,.075,7.44,'#fff6d8');
+   for(let h=0;h<5;h++)rect(u+.11,-3.35+h*1.52+(j%2)*.74,.26,.045,'#90755590')
+  }
+  rect(x+1.23,-3.72,.08,7.44,'#f9f0cf')
+ }
+ rect(-2,-3.72,reach,2.4,fade(0,-3.72,0,-1.32,'#32222bb0','#35243200'));
+ for(const off of [-3.61,3.61]){
+  rect(-2,off+.11,reach,.18,'#2f22294a');
+  rect(-2,off-.12,reach,.24,'#927961');
+  rect(-2,off-.12,reach,.087,'#ffecbd');
+  for(let i=0;i<9;i++)rect(-2+2.2*i,off-.13,.055,.26,'#725839')
+ }
+ g.restore();
+ // A low continuous wall with sitting ledges, worn coping and four benches.
  for(const src of [t.p.slice(0,26),t.p.slice(34).concat(t.p.slice(0,2))]){
-  const p=projectY?src.map((v,k)=>k%2?projectY(src[k-1],v):v):src;
-  path(p.map((v,k)=>v+(k%2?.54:.35)),'#271a2580',1.25);
-  path(p,'#41352a',.91);path(p,'#b18963',.77);
+  const p=plan(src);
+  path(p.map((v,k)=>v+(k%2?.54:.35)),'#271a2558',1.31);
+  path(p,'#41352a',1.04);path(p,'#987450',.92);
   for(let i=0;i<p.length-2;i+=2){
     let x=p[i],y=p[i+1],dx=p[i+2]-x,dy=p[i+3]-y,D=Math.hypot(dx,dy);
     g.save();g.translate(x,y);g.rotate(Math.atan2(dy,dx));
-    for(let n=0;n<=D;n+=1.55){
-      g.fillStyle='#594432';g.fillRect(n-.28,-.48,.65,1.02);
-      g.fillStyle='#efd3a7';g.fillRect(n-.23,-.52,.55,.81);
-      g.fillStyle='#876342';g.fillRect(n-.13,-.45,.31,.52)
+    const n=Math.ceil(D/1.26),l=D/n;
+    for(let j=0;j<n;j++){
+      rect(l*j,-.4,l-.036,.8,j%3===0?'#dbc29f':'#e0cba6');
+      rect(l*j,-.39,l-.02,.055,'#fff3cf')
     }
     g.restore()
   }
-  path(p,'#49362e',.53);path(p,'#f5d6a5',.34);path(p,'#fff3c8',.088)
+  path(p,'#6f533c',.48);path(p,'#af906b',.36);path(p,'#e1c49c',.16)
  }
  for(const [x,y,a] of [[1757.6,682.7,.08],[1769.9,683.36,.08],[1764.5,708.7,-.41],[1775,703.7,-.52]]){
-  g.save();g.translate(x,projectY?projectY(x,y):y);g.rotate(a);g.fillStyle='#15162590';g.fillRect(-1.06,.07,2.77,.67);g.fillStyle='#503e38';g.fillRect(-1.35,-.3,2.7,.62);
-  for(let i=0;i<3;i++){g.fillStyle='#e2c296';g.fillRect(-1.32,-.33+i*.17,2.64,.13)}
+  g.save();g.translate(x,py(x,y));g.rotate(a);
+  rect(-1.06,.07,2.77,.67,'#15162570');rect(-1.35,-.3,2.7,.62,'#503e38');
+  for(let i=0;i<3;i++)rect(-1.32,-.33+i*.17,2.64,.13,'#e2c296');
   g.restore()
  }
- g.translate(1780.4,projectY?projectY(1780.4,685.1):685.1);g.rotate(1.13);
- for(let j=0;j<4;j++){
-  const x=-3.6+j*2.4;g.fillStyle='#2919296b';g.fillRect(x-.26,-.04,.65,3);g.fillStyle='#8c654a';g.fillRect(x-.31,-.9,.62,1.65);g.fillStyle='#e2bc82';g.fillRect(x-.32,-.82,.38,1.61)
+ // The Calvario looks towards the round lookout through three openings.
+ // Two circular shafts, two outer piers and a short second flight of steps.
+ g.translate(1778.6,py(1778.6,684.79));g.rotate(-.386);
+ rect(-3.15,-2.61,3.35,5.22,'#745543');
+ for(let j=0;j<7;j++){
+  const x=-3.1+j*.394;
+  rect(x+.053,-2.41,.331,4.82,j%2?'#e4d3b3':'#d3b993');
+  rect(x+.037,-2.41,.078,4.82,'#fff5d5');
+  for(let i=-1;i<=1;i++)rect(x+.06,1.42*i+.48*(j%2),.31,.043,'#988163')
  }
- g.fillStyle='#502e2d';g.fillRect(-4.4,-1.7,8.8,.93);g.fillStyle='#e9bb80';g.fillRect(-4.4,-1.76,8.8,.6);g.fillStyle='#ffe2a6';g.fillRect(-4.4,-1.8,8.8,.13);
+ for(const y of [-2.56,2.56]){
+  rect(-3.25,y-.23,3.45,.46,'#87674e');rect(-3.29,y-.27,3.44,.36,'#e2cead');
+  rect(-3.29,y-.27,3.4,.064,'#fff1c8');
+ }
+ g.save();
+ g.globalAlpha=.28;
+ for(const y of [-2.39,-.79,.79,2.39])beam(0,y,1.63,4.4,Math.abs(y)>1?.84:.55,'#1b1424');
+ rect(1.13,1.93,1.05,5.16,'#1b1424');
+ g.restore();
+ for(const y of [-2.39,-.79,.79,2.39]){
+  const w=Math.abs(y)>1?.82:.55;
+  rect(-.47,y-w*.5-.13,.92,w+.26,'#765139');
+  rect(-.5,y-w*.5-.16,.90,w+.21,'#ead2a2');
+  const c=g.createLinearGradient(-.36,0,.4,0);
+  ['#543621','#9c6c3e','#d1a96b','#ad7747','#714728'].forEach((v,i)=>c.addColorStop(i*.25,v));
+  beam(-.12,y,.52,-1.28,w,c);
+  beam(.32,y-.68,.18,-.4,w+.075,'#71472d');
+  rect(-.032,y-1.42,.97,.45,'#d7ad71')
+ }
+ rect(.01,-4.18,1.02,5.95,'#63402a');rect(.071,-4.27,1.08,5.81,'#b5864d');
+ rect(.059,-4.41,1.19,5.9,'#744a2d');
+ for(let i=0;i<5;i++){
+  rect(.073,-4.39+i*1.17,1.1,1.14,['#c8a576','#d2af7d','#c49b62'][i%3]);
+  rect(.084,-4.38+i*1.17,.085,1.11,'#edd3a1')
+ }
  g.restore()
 }
 
@@ -617,6 +835,9 @@ function miniVorbereiten() {
   miniBild = document.createElement('canvas'); miniBild.width = Math.ceil(W * MINI_S); miniBild.height = Math.ceil(H * MINI_S);
   const g = miniBild.getContext('2d'); g.fillStyle = '#1c424b'; g.fillRect(0, 0, miniBild.width, miniBild.height);
   g.lineCap = g.lineJoin = 'round';
+  for(const f of gardens.concat(fl))if(plantTint[f.t]){
+   g.beginPath();pfad(g,f.p,MINI_S,0,0);g.fillStyle=f.t==='dry'?'#676740':'#42643f';g.fill()
+  }
   for (const t of str) { if (t.c === 'footway' || t.c === 'path' || t.c === 'steps') continue; g.beginPath(); pfad(g, t.p, MINI_S, 0, 0); g.strokeStyle = '#c9b986'; g.lineWidth = Math.max(1.4, t.b * MINI_S * 1.6); g.stroke(); }
   for (const f of fl) { if (f.t !== 'platz') continue; g.beginPath(); pfad(g, f.p, MINI_S, 0, 0); g.fillStyle = '#e2d3a8'; g.fill(); }
   for (const b of geb) { g.beginPath(); pfad(g, b.p, MINI_S, 0, 0); g.fillStyle = b.m === 3 ? '#eb8a49' : '#3a6263'; g.fill(); }
@@ -771,6 +992,7 @@ function bodyClear(x,y,k){
 // car in the fixed projection. Keep the driver's view of obstacles open.
 const parkingChecks=new Map();
 function usableBay(x,y,k){
+ if(onPortal(x,y,2.4))return false;
  const id=bay(x,y)+'/'+k;
  if(parkingChecks.has(id))return parkingChecks.get(id);
  let ok=bodyClear(x,y,k);
@@ -816,11 +1038,65 @@ function fitLane(x,y,k,id){
   if(pos)return pos
  }
 }
+function prepareStreets(){
+ const {corso,original}=streets;
+ // Move old pavement activity off the corrected travel and parking lanes.
+ const clear=[];
+ function seating(x,y,r){
+  const pos=original.near(x,y);
+  if(pos.d>10)return [x,y];
+  const sign=pos.z>0?1:-1;
+  for(const a of [sign,-sign]){
+   for(const t of [0,-1.8,1.8,3.8,-3.8,6,-6,8.5,-8.5]){
+    const p=corso.at(pos.h+t,a>0?9.35:-(3.26+r+.72));
+    if(abstandGeb(p.x,p.y)<r+.26||aufFahrbahn(p.x,p.y,-r)||clear.some(([x,y,w])=>Math.hypot(p.x-x,p.y-y)<w+r+.18))continue;
+    clear.push([p.x,p.y,r]);return [p.x,p.y]
+   }
+  }
+ }
+ VITA.spots=VITA.spots.flatMap(([x,y,k,r,n])=>{
+  const p=seating(x,y,r);return p?[[...p,k,r,n]]:[]
+ });
+ V5.menschen=V5.menschen.flatMap(m=>{
+  const c=seating(...m.c,.48);return c?[{...m,c}]:[]
+ });
+ // The same bay envelope is used by parking, traffic and both renderers.
+ streets.layout(({x,y,k,id})=>{
+  if(!imKern(x,y)||!usableBay(x,y,k)||coveredAt({x,y})||Math.hypot(x-D.start[0],y-D.start[1])<10)return false;
+  const u=Math.cos(k),v=Math.sin(k);
+  if(VITA.spots.some(q=>Math.hypot(q[0]-x,q[1]-y)<2.2+q[3]))return false;
+  for(const j of ausGitter(gitterStr,x-6,y-6,x+6,y+6)){
+   const t=str[j];if(j===id||!FAHR_KLASSEN.has(t.c)||t.d)continue;
+   for(let i=2;i<t.p.length;i+=2){
+    for(let d=-1.52;d<=1.53;d+=1.52)
+     if(abstandSeg(x+d*u,y+d*v,t.p[i-2],t.p[i-1],t.p[i],t.p[i+1])[0]<t.b/2+.92)return false
+   }
+  }
+  return true
+ })
+}
 let safeParking;
 function parkingPlan(){
  if(safeParking)return safeParking;
  const regular=[],lanes=[],front=[];
+ // Old point data also included cars far outside the road on walks or
+ // private courtyards. Retain curbside positions or actual parking lots.
+ function curbside(x,y,a){
+  if(fl.some(f=>f.t==='parking'&&punktInPoly(x,y,f.p)))return true;
+  for(let j of ausGitter(gitterStr,x-7,y-7,x+7,y+7)){
+   const r=str[j];if(!FAHR_KLASSEN.has(r.c)||r.d)continue;
+   for(let i=2;i<r.p.length;i+=2){
+    const d=abstandSeg(x,y,r.p[i-2],r.p[i-1],r.p[i],r.p[i+1])[0];
+    const k=Math.atan2(r.p[i+1]-r.p[i-1],r.p[i]-r.p[i-2]);
+    if(d<=r.b/2+1.52-2*Math.abs(Math.sin(k-a)))return true
+   }
+  }
+  return false
+ }
+ const remapped=(x,y,k)=>streets.replaced(x,y)||!curbside(x,y,k)||streets.bays.some(p=>Math.abs(x-p.x)<5&&Math.abs(y-p.y)<5&&Math.hypot(x-p.x,y-p.y)<5);
+ const surveyed=streets.bays.map(b=>[b.x,b.y,b.k,+(b.id===104),b]);
  const rows=V5.slots.map(([x,y,k,corso])=>{
+  if(remapped(x,y,k))return null;
   const p=fitBay(x,y,k);
   if(p){const row=[...p,k,corso];regular.push(row);return row}
  });
@@ -833,10 +1109,11 @@ function parkingPlan(){
   }
   return nearest
  }
- for(let i=0;i<rows.length;i++)if(!rows[i]){
+ for(let i=0;i<rows.length;i++)if(rows[i]===undefined){
   const [x,y,,corso]=V5.slots[i];rows[i]=alternative(x,y,corso)
  }
  for(const {c:[x,y],k} of V5.poi_autos){
+  if(remapped(x,y,k))continue;
   const p=fitBay(x,y,k);
   front.push(p?[...p,k]:alternative(x,y))
  }
@@ -847,7 +1124,7 @@ function parkingPlan(){
  parkingChecks.clear();
  // Preserve the planned density even where a bay had to be dropped.
  const laneChance=Math.min(1,DICHTE.gasseAnteil*(V5.gassen_slots?.length||0)/Math.max(1,lanes.length));
- return safeParking={regular,rows,front,lanes,laneChance}
+ return safeParking={regular:regular.concat(surveyed),surveyed,rows,front,lanes,laneChance}
 }
 function shuffle(list){
  const a=list.slice();
@@ -868,11 +1145,12 @@ function storeParking(){
 // Kreuzungen, Tore, laufende Ziele, Münzen und die Zufahrten der Streifen bleiben frei.
 function changeParking(){
  const outside=(x,y)=>Math.hypot(x-kam.x,y-kam.y)>Math.max(85,Math.hypot(vw,vh)/kam.z*.65);
- const saved=parker,spare=shuffle(saved.filter(o=>!o.gasse&&outside(o.x,o.y))).slice(0,Math.floor(saved.length*.36));
+ const saved=parker,spare=shuffle(saved.filter(o=>!o.gasse&&!o.street&&outside(o.x,o.y))).slice(0,Math.floor(saved.length*.36));
  if(!spare.length)return;
  const avoid=[...places,...shops,...game.sights,...(game.delivery?.post?[game.delivery.post]:[]),...muenzen,...game.cops,...autos,game.club,R];
  const changes=new Map(),placed=[];
- for(const [x,y,k,corso] of shuffle(parkingPlan().regular)){
+ for(const [x,y,k,corso,slot] of shuffle(parkingPlan().regular)){
+  if(slot)continue;
   if(!spare.length)break;
   if(!outside(x,y)||Math.hypot(x-D.start[0],y-D.start[1])<10||lastParked.has(bay(x,y)))continue;
   if(avoid.some(q=>Math.abs(q.x-x)<6&&Math.abs(q.y-y)<6))continue;
@@ -882,12 +1160,35 @@ function changeParking(){
   const old=spare.pop(),next={x,y,k,farbe:old.farbe,corso:!!corso};
   placed.push(next);changes.set(old,next)
  }
+ // Turn over occupied surveyed bays locally, never draining a whole street.
+ const stock=parkingPlan().surveyed;
+ for(const o of saved){
+  if(!o.street||!outside(o.x,o.y)||zufall()>.31)continue;
+  const choices=stock.filter(([x,y,k,c,b])=>b.id===o.street&&Math.abs(b.h-o.station)<55&&
+   outside(x,y)&&!lastParked.has(bay(x,y)));
+  for(const [x,y,k,corso,b] of shuffle(choices)){
+   if(Math.hypot(x-D.start[0],y-D.start[1])<10||avoid.some(q=>Math.abs(q.x-x)<5&&Math.abs(q.y-y)<5))continue;
+   const near=z=>Math.abs(z.x-x)<6&&Math.abs(z.y-y)<6&&parkingConflict(b,z);
+   if(saved.some(near)||placed.some(near))continue;
+   const next={x,y,k,farbe:o.farbe,corso:!!corso,street:b.id,station:b.h,sideOfRoad:b.side};
+   changes.set(o,next);placed.push(next);break
+  }
+ }
  parker=saved.map(q=>changes.get(q)||q);
  const ok=fahrFlut();
  if([...places,...shops,...game.sights,game.club].some(q=>!ok[q.i])||!fahrErreicht(ok,R.x,R.y)){parker=saved;return}
  indexParking();fahrG.ok=ok;
  fahrG.frei=fahrG.reserve.filter(q=>!inParkerFlache(q.x,q.y,MUENZE.abParker)&&fahrErreicht(ok,q.x,q.y));
  game.hunt=0;storeParking()
+}
+function parkingConflict(p,o){
+ const x=o.x-p.x,y=o.y-p.y;
+ if(Math.abs(x)>5.5||Math.abs(y)>5.5)return false;
+ if(!o.street)return Math.hypot(x,y)<5.5;
+ const c=Math.cos(p.k),s=Math.sin(p.k),u=Math.cos(o.k),v=Math.sin(o.k);
+ const a=Math.abs(c*u+s*v),b=Math.abs(c*v-s*u);
+ return Math.abs(x*c+y*s)<2.07*(1+a)+1.08*b&&Math.abs(y*c-x*s)<1.08*(1+a)+2.07*b&&
+        Math.abs(x*u+y*v)<2.07*(1+a)+1.08*b&&Math.abs(y*u-x*v)<1.08*(1+a)+2.07*b
 }
 function weltVerteilen(sd){
  seed=(sd>>>0)||1;spiel.seed=seed;parker=[];
@@ -898,6 +1199,31 @@ function weltVerteilen(sd){
  const ohneZ=/[?&]parker=0/.test(optionsQuery);
  const bays=ohneZ?null:parkingPlan();
  if(!ohneZ){
+  // Give each continuous row its own turnover budget. An independent
+  // stream keeps unrelated gameplay randomisation stable as the map evolves.
+  const prior=seed;
+  const groups=new Map();
+  for(const row of bays.surveyed){
+   const b=row[4],zone=b.id===446&&b.h>=180&&b.h<=203?'crew':Math.floor(b.h/(b.id===104?41:b.id===2?34:49));
+   const id=b.id+'#'+b.side+'#'+zone;
+   if(!groups.has(id))groups.set(id,[]);
+   groups.get(id).push(row)
+  }
+  for(const group of groups.values()){
+   const {id,rate}=group[0][4],core=id===104||id===2||id===446;
+   // Reserve enough empty stalls for the next run. Sample per block so a
+   // row is still lively after the previous run's cars have been excluded.
+   const fraction=id===104?.452:id===2?Math.min(.485,rate):id===446?.345:rate;
+   let remaining=core?Math.max(1,Math.floor(group.length*fraction+zufall())):group.length;
+   for(const [x,y,k,corso,b] of shuffle(group)){
+    if(!remaining)break;
+    if(lastParked.has(bay(x,y))||Math.hypot(x-D.start[0],y-D.start[1])<10||
+       (!core&&zufall()>fraction)||parker.some(o=>parkingConflict(b,o)))continue;
+    parker.push({x,y,k,farbe:color(),corso:!!corso,street:b.id,station:b.h,sideOfRoad:b.side});
+    remaining--
+   }
+  }
+  seed=prior;
   for(const row of shuffle(bays.front)){
    if(zufall()<.76&&row&&!occupied(row[0],row[1]))parker.push({x:row[0],y:row[1],k:row[2],farbe:color()})
   }
@@ -968,6 +1294,14 @@ function hindernisKollision() {
     R.x=qx+nx*(ROLLER_R+.705);R.y=qy+ny*(ROLLER_R+.705);
     if(vn<0){R.vx-=vn*nx;R.vy-=vn*ny}
     hindNx+=nx;hindNy+=ny;getroffen=true
+  }
+  if(onPortal(R.x,R.y,ROLLER_R)){
+   const {x,y,r}=sanGiorgio;
+   const d=Math.hypot(R.x-x,R.y-y),u=d?(R.x-x)/d:1,v=d?(R.y-y)/d:0,normal=R.vx*u+R.vy*v;
+   frontalImpact('wall',u,v);
+   R.x=x+(r+ROLLER_R+.005)*u;R.y=y+(r+ROLLER_R+.005)*v;
+   if(normal<0){R.vx-=normal*u;R.vy-=normal*v}
+   hindNx+=u;hindNy+=v;getroffen=true
   }
   for(const [x,y,a,r] of VITA.spots){
    if(Math.abs(x-R.x)>2.5||Math.abs(y-R.y)>2.5)continue;
@@ -1095,7 +1429,7 @@ const FAHR_KLASSEN = new Set(['secondary', 'tertiary', 'unclassified', 'resident
 let muenzen = [], muenzeKand = [];
 spiel.geld = 0; spiel.gesammelt = 0; spiel.zeit = 0; spiel.muenzen = muenzen; spiel.muenzeRegeln = MUENZE;
 
-function fahrbahnHalbe(s) { return s.n === corsoN ? Math.max(.8, (s.b - 1.2) / 2) : s.b / 2; } // Corso: nur dunkler Asphalt, nicht der 0,6-m-Gehwegstreifen innerhalb der OSM-Breite
+function fahrbahnHalbe(s) { return s.b / 2; }
 function aufFahrbahn(x, y, rad) {
   const r = rad || 0;
   for (const i of ausGitter(gitterStr, x - 8, y - 8, x + 8, y + 8)) { const s = str[i]; if (!FAHR_KLASSEN.has(s.c) || s.d) continue;
@@ -1602,7 +1936,7 @@ const AUTOFARBEN = ['#c8463c', '#3a6fb5', '#e0c24a', '#e8e4da', '#3e8a5a', '#6b6
 // V5 (t941u + Auswahlkarte 01:00 „auch fahrende Autos und Roller“): Fahrzeuge nur auf Kanten im Kern mit freier Breite >= 4,8 m
 // (keine Gassen; werkzeuge/baue_v5.py), auf dem Corso dichter [A]. Spur rechts, Abstand halten, Stopp vor Spieler/Vorderfahrzeug/Hindernis,
 // Wenden in Sackgassen und am Spielfeldrand (Kanten außerhalb fehlen im Netz), Wenden nach 8 s Blockade (nicht wegen des Spielers).
-const VERKEHR = { corso: 16, sonst: 23, rollerAnteil: .38 };  // V6: +3 auf belebt, weil Corso und Viale Gramsci sich den Topf teilen [A]
+const VERKEHR = { corso: 18, sonst: 23, rollerAnteil: .38 };
 function autosStart() {
   const G = D.graph; nachbarn = G.knoten.map(() => []); autos.length = 0;
   const blocked=new Set(parker.filter(o=>o.gasse).map(o=>o.kante));
@@ -1613,8 +1947,26 @@ function autosStart() {
   const rest = G.kanten.map((e, i) => i).filter((i) => G.kanten[i].ok === 1 && G.kanten[i].len > 15);
   const neu = (ki, corsoFz) => { const roller = zufall() < VERKEHR.rollerAnteil; const e = G.kanten[ki];
     autos.push({ e: ki, rueck: zufall() < .5, t: zufall() * e.len, v: 0, vmax: roller ? 7 + zufall() * 3 : (corsoFz ? 5 + zufall() * 2 : 6 + zufall() * 3), typ: roller ? 'roller' : 'auto', farbe: AUTOFARBEN[Math.floor(zufall() * AUTOFARBEN.length)], x: 0, y: 0, kurs: 0, blockSeit: 0, corso: corsoFz }); };
-  for (let n = 0; n < VERKEHR.corso && corso.length; n++) neu(corso[Math.floor(zufall() * corso.length)], true);
-  for (let n = 0; n < VERKEHR.sonst && rest.length; n++) neu(rest[Math.floor(zufall() * rest.length)], false);
+  // Length-weighted starts: a long avenue should not receive as little
+  // traffic as a single short junction edge of the Corso.
+  function spawn(group,num,main){
+    const span=group.reduce((v,i)=>v+G.kanten[i].len,0);if(!span)return;
+    const bin=span/num;
+    for(let n=0;n<num;n++){
+     let at=bin*(n+.12+.76*zufall());
+     for(const i of group){
+      const e=G.kanten[i];
+      if(at<=e.len){
+       neu(i,main);const a=autos.at(-1);a.t=a.rueck?e.len-at:at;break
+      }
+      at-=e.len
+     }
+    }
+  }
+  spawn(corso,VERKEHR.corso,true);
+  const local=i=>i===548||i===549;
+  spawn(rest.filter(local),2,false);
+  spawn(rest.filter(i=>!local(i)),VERKEHR.sonst,false);
   for (const a of autos) { autoPos(a); a.kurs = a.kursZiel; }
   for(let i=autos.length-1;i>=0;i--)if(Math.hypot(autos[i].x-D.start[0],autos[i].y-D.start[1])<14||inParkerFlache(autos[i].x,autos[i].y,1.1))autos.splice(i,1);
   // keine zwei Fahrzeuge übereinander beim Start
@@ -1629,6 +1981,12 @@ function autosStart() {
 }
 function autoLane(a,edge){
  // +Y shows south. Travelling east, the right lane is *below* the centre line.
+ // Narrow the lane near the stationary crew on both sides. Enough space
+ // remains for opposing cars. Restore the normal offset beyond the junction.
+ if((a.e===548||a.e===549)&&Number.isFinite(a.x)){
+  const d=Math.hypot(a.x-D.start[0],a.y-D.start[1]);
+  if(d<9)return 1.01+.36*clamp((d-4)*.2,0,1)
+ }
  return edge.ok===2?(a.passing>0?1.13:.30):Math.min(1.38,edge.w/4)*(a.typ==='roller'?1.15:1)
 }
 function autoPos(a,dt=0) {
@@ -1718,6 +2076,11 @@ function autosBewegen(dt) {
   const px=R.x-a.x,py=R.y-a.y,front=px*c+py*s;
   const player=front>0&&front<11&&Math.abs(py*c-px*s)<a.side+1.07;
   if(player)yieldAt(front-a.half-2.35);
+  if(!game.race && Math.abs(a.x-D.start[0])<15 && Math.abs(a.y-D.start[1])<15){
+   const dx=D.start[0]-a.x,dy=D.start[1]-a.y,l=dx*c+dy*s;
+   if(l>0&&l<14&&Math.abs(dy*c-dx*s)<3.15&&Math.hypot(R.x-D.start[0],R.y-D.start[1])<2.1)
+     yieldAt(l-a.half-3.4)
+  }
   for(const cop of game.cops){
    const dx=cop.x-a.x,dy=cop.y-a.y,u=dx*c+dy*s;
    if(u>0&&u<11&&Math.abs(dy*c-dx*s)<a.side+.83)yieldAt(u-a.half-1.42)
@@ -1892,7 +2255,7 @@ function cityEdge(g,x,y,w,s,planY){
    g.setLineDash([1.6*s,1.2*s]);g.strokeStyle='#f2e6c4';g.lineWidth=.45*s;g.stroke(poly);g.restore()
   }
  }
- if(x<1795&&x+w>1742&&y<planY(1767,716)&&y+w>planY(1767,672))panorama(g,s,x,y,planY);
+ if(x<1795&&x+w>1734&&y<planY(1767,716)&&y+w>planY(1767,672))panorama(g,s,x,y,planY);
  for(const q of V5.rand_sperren||[]){
   if(q[0]<x-8||q[0]>x+w+8)continue;
   const py=planY(q[0],q[1]);if(py>y-8&&py<y+w+8)zeichneSperre(g,q,s,x,y+q[1]-py)
@@ -1900,8 +2263,8 @@ function cityEdge(g,x,y,w,s,planY){
  g.save();g.globalAlpha=.075;g.fillStyle=pattern(g,'grain',s);g.fillRect(0,0,s*w,s*w);g.restore()
 }
 function drawOverhead(dt){
- if(!hillside)hillside=window.SR3D({D,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pattern,roofTexture,flatRoof,roofDetails,
-  trees:baeume,drawTree:zeichneBaum,coveredAt,passagen,belfry,inside:punktInPoly,gateData:V5,roofScene:zeichneDachszene,roofAt,cityEdge,roads:str,driveable:FAHR_KLASSEN,roadWidth:fahrbahnHalbe,occupiedAt:aufDach});
+ if(!hillside)hillside=window.SR3D({D,streets,ctx,buf,quota,climb,clamp,hash,game,R,kam,spiel,roofs,pattern,roofTexture,flatRoof,roofDetails,
+  navarroSquare:sanGiorgio.square,trees:baeume,drawTree:zeichneBaum,coveredAt,passagen,belfry,inside:punktInPoly,gateData:V5,roofScene:zeichneDachszene,roofAt,cityEdge,roads:str,driveable:FAHR_KLASSEN,roadWidth:fahrbahnHalbe,occupiedAt:aufDach});
  const {ox,oy,z,under}=hillside.render(dt,vw,vh,dpr),{project,planY,terraceY}=hillside;
  if(!spiel.bereit)return;
  const x1=ox+vw/kam.z,y1=oy+vh/kam.z,ry=planY(R.x,R.y),playerOrigin=oy+R.y-ry;
@@ -1914,6 +2277,8 @@ function drawOverhead(dt){
   if(draw===zeichneParker||draw===zeichneAuto)hillside.clipTraffic(q.x,py);
   ctx.translate(0,py-q.y);draw(q);ctx.restore()
  }
+ const portalY=planY(sanGiorgio.x,sanGiorgio.y);
+ if(visible(sanGiorgio.x,portalY,6))drawSanGiorgio(portalY);
  for(const q of VITA.spots){
   const y=planY(q[0],q[1]);if(visible(q[0],y))aperitivo(q[0],y,q[2],q[3]/1.48,q[4],false)
  }
@@ -1922,7 +2287,7 @@ function drawOverhead(dt){
  }
  for(const q of places){
   const p=q.front;if(!p)continue;
-  const py=planY(p.x,p.y,2.4);
+  const py=planY(p.x,p.y,p.signH??2.4);
   if(visible(p.x,py)){ctx.save();ctx.translate(0,py-p.y);awning(q);ctx.restore()}
  }
  lightPass(ox,oy,z,planY);
@@ -2011,7 +2376,8 @@ function zeichneAuto(a) {
 function drawHalo(){
  if(game.race)return;
  const shield=game.shield>0,immune=!shield&&game.grace>0;
- const r=Math.max(2.04,21/kam.z),gap=.09,angle=Math.PI*2;
+ const together=game.club&&dist(R,game.club)<2;
+ const r=together?1.52:Math.max(2.04,21/kam.z),gap=.09,angle=Math.PI*2;
  ctx.save();ctx.rotate(-R.kurs-Math.PI/2);ctx.lineCap='round';
  function arc(a,b,w,col){
   if(b-a<.0001)return;
@@ -2279,6 +2645,7 @@ async function start() {
 // Prozedurale Materialien. Bekannte Beläge vor Straßenklasse, Corso auf ausdrückliche Angabe.
 const mats={},trees={},ink='#112735',gold='#ffd050';
 function surface(t){
+ if(t.material)return t.material;
  if(t.n===corsoN)return 'asphalt';
  if(t.surface && t.surface!=='paved')return ['ground','compacted','unpaved'].includes(t.surface)?'dirt':t.surface;
  if(['secondary','tertiary','unclassified'].includes(t.c)||t.name==='Strada Comunale Delfino')return 'asphalt';
@@ -2373,7 +2740,7 @@ function pattern(g,mat,s){
 // Der Grundriss bleibt ortsfest. Die Höhe der Traufe ist für jedes Haus konstant,
 // die sichtbare Fassade ist dagegen am tieferen Ende der Gasse länger.
 let reliefLight=null, roofGrid, roofs;
-// 7.9. Counts include the ground floor. They are visual estimates, not survey data.
+// Counts include the ground floor. Eaves use survey matches where available. Storey counts are inferred.
 // This local classification never changes building outlines, driveable widths or the DEM.
 // Named overrides use existing OSM blocks and the stable subdivision number.
 // Roof categories and street elevations are visual interpretations. See VERSION-7.12.md.
@@ -2388,6 +2755,7 @@ const streetStudies={
  1078004653:{73:[2,2,8.94,3,'archi'],71:[0,2,9.20,3,'archi'],61:[0,3,10.06,2,'tufo']}
 };
 function localRoof(q,id){
+ if(q.sitr)return;
  const record=streetStudies[id]?.[q.j];
  if(id===114429874){q.t=2;q.f=0;return}
  if(!record)return;
@@ -2442,6 +2810,7 @@ function houseProfile(q,b,cx,cy,area){
 function prepareRelief(){
  roofGrid=neuesGitter();roofs=[];reliefLight=null;
  for(const b of geb){
+  let ord=0;
   for(const q of b.d.length?b.d:[b]){
    const p=q.p;let sum=0,cx=0,cy=0,lo=Infinity,hi=-Infinity;
    for(let i=0;i<p.length;i+=2){
@@ -2455,11 +2824,41 @@ function prepareRelief(){
    // One datum for the three sections of the same low post-office building.
    const base=b.i===114429874?quota(1585,499):clamp(quota(cx,cy),lo,hi);
    const profile=houseProfile(q,b,cx,cy,Math.abs(sum)*.5);
+   if(q.surveyCm){
+    // Heights are relative to local ground. Preserve independently checked shopfronts.
+    profile.meters=q.surveyCm*.01;
+    const floor=profile.kind==='corso'?3.19:profile.kind==='lane'?2.88:3.04;
+    profile.levels=clamp(Math.round((profile.meters-.34)/floor),1,6)
+   }
+   if(q.sitr){
+    profile.meters=q.metres;profile.levels=q.levels;profile.totalLevels=q.totalLevels||q.levels;
+   }
    q.home=profile;
    const house=profile.meters;
-   q.baseZ=base;q.eave=Math.max(base+house,hi+2.7);q.winding=sum<0?-1:1;
-   q.roofIndex=roofs.length;q.trim=null;q.blockId=b.i;
+   q.baseZ=q.absolute?q.absolute-house:base;q.eave=Math.max(q.absolute||base+house,hi+2.7);q.winding=sum<0?-1:1;
+   // The airphoto lookup uses the stable pre-sort parcel index. 
+   q.copertura=survey.tetti[b.mapIndex][q.j??0];
+   q.visualId=b.renewed?10000+b.mapIndex*1000+q.j:b.formerOffset+ord++;q.roofIndex=roofs.length;q.trim=null;q.blockId=b.i;
    insGitter(roofGrid,q.bb,roofs.length,.4);roofs.push(q)
+  }
+  if(b.sharedRoof){
+   // One documented envelope over several artificial sections. The shared
+   // exterior retains the original road and collision boundary exactly.
+   const d=b.d,ref=d.reduce((best,q)=>q.surveyCm>best.surveyCm?q:best,d[0]);
+   const base=d.reduce((a,q)=>a+q.baseZ,0)/d.length;
+   const roof=d.reduce((a,q)=>a+q.eave,0)/d.length;
+   let high=-Infinity;
+   for(let j=0;j<b.p.length;j+=2)high=Math.max(high,quota(b.p[j],b.p[j+1]));
+   const eave=Math.max(high+2.7,roof),home={...ref.home,meters:eave-base};
+   // Winding can be reversed when the exterior replaces a clipped parcel.
+   let twice=0;
+   for(let j=0;j<b.p.length;j+=2){
+    const l=(j+2)%b.p.length;twice+=b.p[j]*b.p[l+1]-b.p[j+1]*b.p[l]
+   }
+   const unified={...ref,home,p:b.p,bb:b.bb,baseZ:base,eave,winding:twice<0?-1:1,rahmen:dachRahmen({p:b.p,a:ref.r},b.bb)};
+   for(const q of d){q.eave=eave;q.home={...home,meters:eave-q.baseZ};q.envelope=unified}
+   unified.primary=ref.roofIndex;
+   b.envelope=unified
   }
   b.d.sort((a,c)=>a.eave-c.eave||a.j-c.j)
  }
@@ -2468,7 +2867,7 @@ function roofAt(x,y,except){
  const ar=roofGrid.z.get(Math.floor(x/ZELLE)*100000+Math.floor(y/ZELLE));
  if(ar)for(let k of ar){
   const q=roofs[k],b=q.bb;
-  if(q!==except&&b[0]<=x&&x<=b[2]&&b[1]<=y&&y<=b[3]&&punktInPoly(x,y,q.p))return q
+  if(q!==except&&(!except||q.envelope!==except)&&b[0]<=x&&x<=b[2]&&b[1]<=y&&y<=b[3]&&punktInPoly(x,y,q.p))return q
  }
 }
 // Die Kanten teilen sich an jedem Wechsel des Nachbardaches. Einmal je sichtbarer Parzelle.
@@ -3041,7 +3440,105 @@ function aperitivo(x,y,a,s,h,rooftop){
  }
  ctx.restore()
 }
+// Portale di San Giorgio, Piazza Navarro. Build once at close-up scale.
+// The round plinth faces south-west. Stonework, pottery and iron grille
+// are original projected geometry, shared by both north-up views.
+function drawSanGiorgio(y){
+ const p=sanGiorgio;
+ if(!p.art){
+  const g=buf(600),c=Math.cos(p.a),s=Math.sin(p.a);
+  g.translate(300,300);g.scale(48,48);g.lineJoin='round';
+  const P=(u,v,z=0)=>[u*c-v*s,u*s+v*c-z*.39];
+  function shape(pts,col,stroke,width=.035){
+   g.beginPath();for(let point of pts)g.lineTo(...point);g.closePath();
+   if(col){g.fillStyle=col;g.fill()}
+   if(stroke){g.strokeStyle=stroke;g.lineWidth=width;g.stroke()}
+  }
+  function disk(x,y,r,col,stroke,w=.04){
+   g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=col;g.fill();
+   if(stroke){g.strokeStyle=stroke;g.lineWidth=w;g.stroke()}
+  }
+  function block(x,y,z,w,d,h,stone,side,top,outline='#49332999'){
+   const A=P(x,y,z),B=P(x+w,y,z),D=P(x,y+d,z),E=P(x+w,y+d,z);
+   const a=P(x,y,z+h),b=P(x+w,y,z+h),e=P(x+w,y+d,z+h),f=P(x,y+d,z+h);
+   shape([B,E,e,b],side,outline);shape([D,E,e,f],stone,outline);
+   shape([a,b,e,f],top,outline)
+  }
+  // Travertine band, radial paving joints, raised curb and inlaid centre.
+  disk(.23,.24,p.r+.12,'#20171151');disk(0,.05,p.r,'#756151','#504238',.068);
+  disk(0,-.045,p.r,'#f3e5c7','#694535',.044);
+  disk(0,-.047,p.r-.17,'#d4c3a6','#a58466',.046);
+  for(let i=0;i<36;i++){
+   const a=i*Math.PI/18,b=a+.174,r=3.74;
+   const q=(k,t)=>[Math.cos(k)*t,Math.sin(k)*t-.045];
+   shape([q(a,3.18),q(b,3.18),q(b,r),q(a,r)],i%2?'#decdb2':'#cfbca0','#927f6870',.016);
+   shape([q(a,r),q(a,r+.173),q(a+.009,r+.173)],'#8b775e')
+  }
+  for(let i=0;i<850;i++){
+   const a=hash(317+i)*Math.PI*2,r=Math.sqrt(hash(2453+i))*3.68;
+   disk(Math.cos(a)*r,Math.sin(a)*r,.014+hash(3037+i)*.04,i%2?'#24180827':'#fff4d742')
+  }
+  // Oblique afternoon shadow, with the line of the broad steel surround.
+  shape([P(-2.61,-2.16),P(2.61,-2.16),P(5.3,-1.96),P(5.2,-1.29),P(2.02,.08),P(-2.12,-.2)],'#2b222b75');
+  const honey='#c9a677',shade='#806042',pale='#f8eac8',rim='#ab8b63';
+  block(-2.52,-2.02,0,5.04,.26,7.21,'#86472f','#593329','#b06c48','#42241d');
+  for(let j=0;j<20;j++){
+   const x=-2.5+.25*j;
+   shape([P(x,-1.75,0),P(x+.25,-1.75,0),P(x+.25,-1.75,7.2),P(x,-1.75,7.2)],j%3?'#3f191537':'#f493302d')
+  }
+  // Reassembled carved arch and dark inner bars set into the steel frame.
+  const at=(x,z,d=-1.23)=>P(x,d,z);
+  const arc=(a,r,d)=>at(r*Math.cos(a),4.02+r*Math.sin(a),d);
+  shape([at(-2.02,1.34),at(2.02,1.34),at(2.02,6.45),at(-2.02,6.45)],honey,rim);
+  const arch=[at(1.09,1.31)];
+  for(let i=0;i<=24;i++)arch.push(arc(i*Math.PI/24,1.09));
+  arch.push(at(-1.09,1.31));shape(arch,'#221f21','#503128',.055);
+  for(let j=-7;j<=7;j++){
+   const x=.14*j,h=4.11+Math.sqrt(1.19-x*x);
+   shape([at(x,1.4),at(x+.032,1.4),at(x+.032,h),at(x,h)],'#94877b')
+  }
+  for(let i=0;i<11;i++){
+   const a=i*Math.PI/11,b=a+.284;
+   shape([arc(a,1.12),arc(a,1.57),arc(b,1.57),arc(b,1.12)],i%2?pale:'#dbc19a',shade,.03)
+  }
+  block(-1.96,-1.82,.05,3.92,.93,1.3,shade,shade,pale);
+  for(const sign of [-1,1]){
+   const u=sign*1.72;
+   block(u-.34,-1.54,1.3,.68,.58,.85,rim,shade,pale);
+   block(u-.39,-1.54,2.1,.78,.62,.22,honey,shade,pale);
+   block(u-.24,-1.44,2.3,.48,.42,3.67,honey,shade,pale);
+   for(const a of [-.14,0,.14])shape([at(u+a,2.33,-1),at(u+a+.055,2.33,-1),at(u+a+.055,5.95,-1),at(u+a,5.95,-1)],pale);
+   block(u-.32,-1.5,5.97,.64,.59,.36,honey,shade,pale)
+  }
+  block(-2.06,-1.8,6.33,4.12,.43,.48,honey,shade,'#d5bb94');
+  block(-2.19,-1.88,6.81,4.38,.63,.2,honey,shade,pale);
+  for(let j=-3;j<=3;j++)block(j*.55-.249,-1.84,7.01,.50,.48,.035,rim,shade,j%2?'#f2dfbe':'#ecd1a3');
+  // Nine shallow steps. Vary the edge trim so each riser remains distinct.
+  for(let j=0;j<9;j++){
+   const z=.143*(8-j),v=-.91+j*.409;
+   block(-1.89,v,.055,3.78,.44,z+.143,rim,shade,j%2?'#e4d3b6':'#dfcdb0');
+   block(-1.925,v+.389,z+.155,3.85,.064,.043,honey,shade,pale,'#97744e7d');
+   for(let i=0;i<2;i++){
+    const u=-.78+1.24*i+.33*(j%2);
+    shape([P(u,v,z+.198),P(u+.013,v,z+.198),P(u+.013,v+.39,z+.198),P(u,v+.39,z+.198)],'#b9a588')
+   }
+  }
+  for(const u of [-1.52,1.52])for(const j of [1,7]){
+   const [x,y]=P(u,-.67+j*.409,.143*(8-j)+.32);
+   disk(x+.1,y+.14,.37,'#22150e77');disk(x,y,.294,'#bd552e','#553527');
+   disk(x,y-.05,.24,'#572a18','#e7874a');
+   for(let i=0;i<8;i++){
+    const a=2.4*i;
+    disk(x+Math.sin(a)*.14,y-.051+Math.cos(a)*.13,.089,i%2?'#617545':'#394632');
+    if(i>4)disk(x+Math.sin(a)*.146,y-.073+Math.cos(a)*.153,.047,'#f5874b')
+   }
+  }
+  p.art=g.canvas
+ }
+ ctx.drawImage(p.art,p.x-6.25,y-6.25,12.5,12.5)
+}
 function drawVita(x,y,X,Y){
+ if(sanGiorgio.x>x-6&&sanGiorgio.x<X+6&&sanGiorgio.y>y-6&&sanGiorgio.y<Y+6)drawSanGiorgio(sanGiorgio.y);
  for(let q of VITA.spots)if(q[0]>x-2&&q[0]<X+2&&q[1]>y-2&&q[1]<Y+2)aperitivo(q[0],q[1],q[2],q[3]/1.48,q[4],false);
  for(let q of VITA.roofs)if(q[0]>x-4&&q[0]<X+4&&q[1]>y-4&&q[1]<Y+4)aperitivo(q[0],q[1],q[2],q[3],q[4]%12,true)
 }
@@ -3051,10 +3548,10 @@ const coppi=new Map();
 function roofTexture(g,type,s,variant,atlas=false){
  const k=type===1?4:variant%4,key='tile:'+s+':'+k+':'+Number(atlas);
  if(coppi.has(key))return coppi.get(key);
- // Coppi: a shallow channel between two courses, with the exposed
- // light edge of the overlapping upper tile. Both axes wrap at a full row.
- const n=k===4?20:18,m=k===4?16:15;
- const w=atlas?256:Math.round(s*(k===4?.38:.423)*n),h=atlas?256:Math.round(s*(k===4?.48:.51)*m);
+ // Coppi siciliani. A course has a hollow pan and a tapering convex cap.
+ // This 7.6 m repeat contains whole courses, including the staggered end joints.
+ const modern=k===4,n=modern?24:22,m=modern?18:17;
+ const w=atlas?256:Math.round(s*7.61),h=atlas?256:Math.round(s*7.69);
  const tx=buf(w,h),tile=tx.createImageData(w,h),p=tile.data;
  const palette=[
  ['874d37','995c44','b47a56','764539','ae663f','7f5546','a66550'],
@@ -3063,34 +3560,66 @@ function roofTexture(g,type,s,variant,atlas=false){
  ['887159','786352','b9906e','ba8356','926648','ae7547','85664b'],
  ['ab552d','c66939','95452b','c05629','b35e35','b5542d','9d4b28']
  ][k].map(hex=>hex.match(/../g).map(x=>parseInt(x,16)));
- const rows=Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>{
-  const id=k*670+i*31+j;
-  const C=hash(id+157)<.042?[147,131,109]:palette[Math.floor(hash(id+113)*palette.length)];
-  return [C,hash(id+647),hash(id+203),hash(id+705),hash(id+1678),hash(id+9997)]
- }));
+ // Small connected patches weather together. Repairs break up the warm
+ // mottling with runs of two or three red caps or pale mineral deposits.
+ const seed=21953+k*9063,wear=modern?.35:1,lerp=(a,b,t)=>a+(b-a)*t;
+ const patch=Array.from({length:25},(_,i)=>hash(seed+i));
+ const courses=Array.from({length:n},(_,i)=>{
+  const X=i*5/n,I=X|0;
+  return Array.from({length:m},(_,j)=>{
+   const Y=j*5/m,J=Y|0,id=seed+i*m+j+29;
+   const band=row=>lerp(patch[I+5*row],patch[(I+1)%5+5*row],X-I);
+   const v=lerp(band(J),band((J+1)%5),Y-J);
+   const f=hash(id+1541),t=hash(id+2460);
+   const C=palette[Math.min(palette.length-1,Math.floor(hash(id)*palette.length))];
+   const repair=v>.7&&f>.22||f<.023;
+   const salt=(v<.35&&t<.29||t<.046)&&!repair;
+   const wash=salt?[161,150,129]:repair?[181,82,42]:palette[Math.min(palette.length-1,Math.floor(v*palette.length))];
+   const a=wear*(salt?.78:repair?.78:.34);
+   const tone=1+wear*((v-.54)*.33+(t-.5)*.10);
+   return {rgb:C.map((q,r)=>lerp(q,wash[r],a)*tone),shift:(f-.45)*.15*wear,
+    bend:(hash(id+934)-.5)*.064*wear,width:(hash(id+4108)-.5)*.063,
+    damage:hash(id+907),patina:wear*Math.max(0,.54-v)*2.1,salt,variance:hash(id+542)};
+  });
+ });
  for(let x=0;x<w;x++){
-  const col=x*n/w,i=col|0,u=col-i,offset=hash(i+92*k)*.32;
+  const col=x*n/w,i=col|0,u=col-i,rows=courses[i];
+  const stagger=hash(i+seed)*(.26+.36*wear),arc=.16*(2*u-1)**2;
   for(let y=0;y<h;y++){
-   const row=y*m/h+offset+.105*(2*u-1)**2,j=Math.floor(row),v=row-j;
-   const [C,r1,r2,r3,r4,r5]=rows[i][j%m];
-   const a=(u-.505+(r1-.5)*.045)/(.32+v*.085),rim=Math.abs(a);
-   // Warm curved ridges, blue-grey reflected light and a recessed channel.
-   let light=rim<1?.80+.43*Math.sqrt(1-a*a)-.29*a:.51+.14*Math.cos((u-.078)*11);
-   const chipped=r2<.12&&Math.abs(u-.19-.57*r3)<.09&&v>.79;
-   if(v<.083)light*=.30;
-   else if(v<.21)light*=.62+2.55*(v-.083);
-   else if(v>.945)light*=.46;
-   else if(v>.864)light+=.26;
-   if(rim<.75&&a<-.26&&a>-.53)light+=.084;
-   if(r1<.14&&v>.19&&Math.abs(u-r4*.51-.23-.08*Math.sin(9*v))<.035)light*=.56;
-   if(chipped)light*=.55;
-   const pixel=4*(x+y*w),fleck=hash((x>>2)*152+(y>>2)+k*1520);
-   let dust=(hash(pixel)-.5)*20+(fleck-.45)*12+3;
-   if(r5<.19&&fleck>.65&&v<.73)dust+=14;
-   p[pixel]=C[0]*light+dust;
-   p[pixel+1]=C[1]*light+dust+(r3<.11?4:0);
-   p[pixel+2]=C[2]*light+dust+(light<.71?12:5);
-   p[pixel+3]=255
+   let row=y*m/h+stagger+arc,j=row|0;
+   let A=rows[j%m],B=rows[(j+1)%m];
+   if(row<j+A.shift){B=A;A=rows[(--j+m)%m]}
+   else if(row>=j+1+B.shift){A=B;B=rows[(++j+1)%m]}
+   const v=(row-j-A.shift)/(1+B.shift-A.shift);
+   const a=(u-.5-lerp(A.bend,B.bend,v))/(.29+.111*v+A.width),edge=Math.abs(a);
+   // Sunlit flanks, grazing highlights, and a cooler, recessed drainage pan.
+   let light;
+   if(edge<=1){
+    const curve=Math.sqrt(1-a*a);
+    light=.65+.56*curve-.34*a;
+    if(a<-.23&&a>-.62)light+=.105;
+    if(edge>.9)light*=1-3.1*(edge-.9);
+    const chip=A.damage<.18*wear&&v>.84&&Math.abs(u-.19-.58*A.variance)<(v-.84)*.63;
+    if(chip)light*=.43;
+    else if(v>.955)light*=.50;
+    else if(v>.865)light+=.26;
+    if(v<.085)light*=.34+2.35*v;
+    else if(v<.23)light*=.54+3.16*(v-.085);
+   }else{
+    const d=Math.min(u,1-u);
+    light=.48+.24*Math.max(0,1-7*d)+(u<.5?.046:-.015);
+    if(v>.35&&v<.44)light*=.78;
+   }
+   const ptr=4*(x+y*w),fleck=hash(seed+6191+(x>>1)*191+(y>>1));
+   const grit=(hash(ptr+seed)-.5)*23+(fleck-.5)*16;
+   // Mineral blooms and lichen gather below the lip and along the hollow.
+   const moss=A.patina*Math.max(0,fleck-.23)*(edge>.82||v<.35?1:.40);
+   const lime=A.salt&&fleck>.56?24:0;
+   const dust=grit+lime+3,C=A.rgb;
+   p[ptr]=C[0]*light+dust-30*moss;
+   p[ptr+1]=C[1]*light+dust+2+6*moss;
+   p[ptr+2]=C[2]*light+dust+(light<.71?12:6)+6*moss;
+   p[ptr+3]=255
   }
  }
  tx.putImageData(tile,0,0);
@@ -3108,11 +3637,19 @@ function roofEdge(g,q,s,ox,oy,hid){
 // Terraces and coppi, modelled from the two roof photographs. Positions are
 // decorative. Both renderers use the same roof, footprint and cluster seed.
 function roofDetails(q,tank,stone){
+ if(q.t===2&&(q.equipment||q.street))return;
  const type=q.t;
- if(type===undefined||q.home.kind==='poste'||q.home.kind==='graffeo'||q.home.kind==='libasci'||SZENEN_DACH.has(q.blockId*100+q.j))return;
- const k=q.roofIndex,p=q.p,a=q.r??q.a,r=q.rahmen,c=Math.cos(a),s=Math.sin(a);
+ if(type===undefined||q.home.kind==='poste'||q.home.kind==='graffeo'||q.home.kind==='libasci'||SZENEN_DACH.has(q.blockId*1000+q.j))return;
+ const k=q.visualId,p=q.p,a=q.r??q.a,r=q.rahmen,c=Math.cos(a),s=Math.sin(a);
  const w=r.x1-r.x0,h=r.y1-r.y0,seed=k*4283;
  if(type===2){
+  // The drone passes this paired set of light tanks near the church
+  // (clip 3 at 02:54). Precise offset and dimensions are approximate.
+  if(q.blockId===1077958533&&q.j===2){
+   const tilt=1.12;
+   for(const d of [-.61,.61])tank(1659.6-d*Math.sin(tilt),750.8+d*Math.cos(tilt),tilt,1.71,1.04,0);
+   return
+  }
   if(hash(k+202)>=.36||w<3.1||h<2.9)return;
   // Leave the parapet free. A failed trial falls back toward the terrace centre.
   const length=1.6+hash(seed+33)*.46,depth=.83+hash(seed+34)*.33;
@@ -3331,7 +3868,7 @@ function lightPass(ox,oy,z,projectY=null){
   }
   if(projectY)hillside.illuminate(glow);
   for(const q of places)if(q.front&&q.front.x>=ox-5&&q.front.x<=ox+W/z+5){
-   const {x,y}=q.front;glow(x,py(x,y,2.4),3.7,.48)
+   const {x,y}=q.front;glow(x,py(x,y,q.front.signH??2.4),3.7,.48)
   }
   for(const q of VITA.roofs)if(q[0]>ox-4&&q[0]<ox+W/z+4)
    glow(q[0],projectY?hillside.terraceY(q[0],q[1],q[4],q[5]):q[1],3.7,.72);
@@ -3401,7 +3938,7 @@ function makePoint(name,x,y,type){let i=closest(x,y);if(i<0)return null;return p
 // Öffentliche Ortsliste, TOWN. Namen laut übergebener Ortsliste. Spielangebote und Rollen sind ausgedacht.
 const venues=[
  // Name, x, y, Typ, Mitnahme, Effekt
- ["Caffetteria Navarro",1523,852.5,'Bar','Espresso',0],
+ ["Caffetteria Navarro",1519.4,844.5,'Bar','Espresso',0],
  ["Caffè dell'Arpa",1408.3,980.2,'Bar','Caffè doppio',0],
  ["Cafè de l'Avenida",1519.5,532.9,'Bar','Mandorla',5],
  ["Re Umberto",1175,1200.2,'Bar','Limonata',1],
@@ -3450,7 +3987,11 @@ const venues=[
  ["Casa delle Arti – L. Maniscalco",1498.3,868.3,tr("Galerie","Gallery","Galleria"),tr("Kunstdruck","Art print","Stampa d’arte"),3],
  ["Nomad Art Collective",1564.5,970.2,tr("Galerie","Gallery","Galleria"),tr("Leinwand","Canvas","Tela"),2],
  ["Ceramiche Artistiche Safina",1717.4,708.6,tr("Keramik","Pottery","Ceramica"),tr("Keramikteller","Ceramic plate","Piatto in ceramica"),5],
- ["Esso",970.6,1372,tr("Tankstelle","Petrol station","Distributore"),tr("Motoröl","Engine oil","Olio motore"),0]
+ ["Esso",970.6,1372,tr("Tankstelle","Petrol station","Distributore"),tr("Motoröl","Engine oil","Olio motore"),0],
+ // IDs 51–58 are reserved for garages, the post office and meeting points.
+ // Centrogomme faces the Piazza Regione Siciliana junction on Viale Gramsci.
+ ["Centrogomme di Torretta Giuseppe",1016.3,693.4,tr("Reifenservice","Tyre shop","Gommista"),tr("Reifenventile","Tyre valves","Valvole per pneumatici"),1,59],
+ ["L'Autosalone",1298.2,633.6,tr("Autohaus","Car dealer","Autosalone"),tr("Autoschlüssel","Car keys","Chiavi dell’auto"),5,60]
 ];
 const effects=[
  ['Sprint',tr("14 % mehr Tempo und 32 % mehr Antritt","14% more speed and 32% more acceleration","14% di velocità e 32% di accelerazione in più"),tr("27 % weniger Bremskraft","27% less braking power","27% di frenata in meno")],
@@ -3462,13 +4003,14 @@ const effects=[
 ];
 function createVenues(){
  const results=[];
- venues.forEach(([name,x,y,kind,cargo,effect],index)=>{
+ venues.forEach(([name,x,y,kind,cargo,effect,storeId],index)=>{
   // ID 8 war ein doppelter Eintrag für Bar Corso. Bild- und Missions-IDs bleiben erhalten.
-  const id=index<8?index:index+1;
+  const id=storeId??(index<8?index:index+1);
   let spot=makePoint(name,x,y,'job');
   if(!spot||dist(spot,{x,y})>26||snap(spot).d>3.5)return;
   const cat=id<9||id===16||id===17?0:id<23?1:2;
-  results.push({...spot,kind,cargo,cat,id,effect,hue:['#58e2ca','#ff9274','#c7adff'][cat]})
+  const hue=id===59?'#70c7fd':id===60?'#ff9b8b':['#58e2ca','#ff9274','#c7adff'][cat];
+  results.push({...spot,kind,cargo,cat,id,effect,hue})
  });
  return results
 }
@@ -3553,6 +4095,7 @@ function shopUI(){
  }
 }
 function facade(q){
+ if(q.name==='Caffetteria Navarro')return {...navarroFront};
  // Fassade auf der dem Haltepunkt zugewandten Seite. Nur die Zeichnung wird versetzt.
  let x=q.baseX,y=q.baseY,winner=Infinity,front=null;
  for(const i of ausGitter(gitterGeb,x-13,y-13,x+13,y+13)){
@@ -3574,13 +4117,54 @@ function facade(q){
   // Freistehende Markise am Ortslistenpunkt, z. B. auf der Piazza.
   front={x,y,w:2.9,a:Math.atan2(q.y-y,q.x-x)-Math.PI/2}
  }
+ // A north-facing projecting sign appears at the leading edge of
+ // the projected roof, not in the middle of the tiles.
+ if(front&&(q.id===59||q.id===60)){
+  const roof=roofAt(front.x+.18*Math.sin(front.a),front.y-.18*Math.cos(front.a));
+  if(roof)front.signH=roof.eave-roof.baseZ+1.6
+ }
  return front
 }
 const stallColors=['#067366','#c44224','#6b4093'];
+// The two Gramsci shops have projecting hard signs rather than café shades.
+// Use the same façade frame and height anchor in both projections.
+const autoLabels=new Map();
+function autoSign(q){
+ const tyres=q.id===59,c=tyres?'#114778':'#8c202a';
+ rect(-2.01,-.4,4.07,1.52,.055,'#2118218a');
+ rect(-1.97,-.44,3.94,1.17,.055,'#282536','#191b25',.065);
+ rect(-1.94,-.4,3.87,1.06,.04,'#f8edd0');
+ rect(-1.92,.47,3.84,.17,.01,c);rect(-1.92,-.39,3.84,.07,0,'#fffef1');
+ // Lettering is small in world space. Render in typographic units.
+ let label=autoLabels.get(q.id);
+ if(!label){
+  const g=buf(360,72);
+  g.textAlign='center';g.textBaseline='middle';g.fillStyle=c;
+  g.font='italic 900 48px system-ui';g.fillText(tyres?'CENTROGOMME':"L'AUTOSALONE",180,38,348);
+  label=g.canvas;autoLabels.set(q.id,label)
+ }
+ ctx.save();ctx.translate(0,.06);ctx.rotate(Math.PI);ctx.drawImage(label,-1.82,-.37,3.64,.74);ctx.restore();
+ if(tyres){
+  for(const x of [-1.5,1.5]){
+   dot(x+.06,1.06,.356,'#1a162aa0');
+   dot(x,.98,.343,'#15141c');dot(x,.98,.278,'#3e424b');
+   dot(x,.98,.228,'#161822');dot(x,.98,.18,'#bac0c0');dot(x,.98,.126,'#242630');
+   for(let i=0;i<5;i++){
+    const a=2*Math.PI*i/5;dot(x+.116*Math.cos(a),.98+.116*Math.sin(a),.04,'#eee6cc')
+   }
+   dot(x,.98,.051,'#c7cace')
+  }
+ }else{
+  for(const x of [-1.63,-.58,.58,1.63]){
+   rect(x-.11,.63,.22,.12,.02,'#252131');rect(x-.082,.705,.164,.063,.01,'#ffe7a7')
+  }
+ }
+}
 function awning(q){
  if(q.name==='Panificio Libasci')return; // Grille and projecting bakery sign are modelled on the facade.
  const p=q.front;if(!p)return;
  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.scale(p.w/3.6,1);
+ if(q.id===59||q.id===60){autoSign(q);ctx.restore();return}
  rect(-1.78,-.31,3.8,1.59,.08,'#170f1c99');
  rect(-1.82,-.39,3.64,1.35,.055,'#251824','#2b1d1b',.09);
  for(let j=0;j<9;j++){
@@ -3594,7 +4178,9 @@ const glyphData=[
  'M-8-4H4V0Q4 6-2 6Q-8 6-8 0ZM4-3H6Q11-3 8 1Q7 3 4 3M-8 8H5M-4-7V-9M0-7V-9',
  'M-7-8V-2Q-4 3-1-2V-8M-4-8V8M5 8V-8Q1-5 2 0L5 1',
  'M-7-3H7L8 7H-8ZM-3 0V-5Q0-11 3-5V0',
- 'M-7 6L1-2Q0-8 6-8L3-5L6-2L9-5Q9 1 4 1L-4 9Z'
+ 'M-7 6L1-2Q0-8 6-8L3-5L6-2L9-5Q9 1 4 1L-4 9Z',
+ 'M8 0A8 8 0 1 1-8 0A8 8 0 1 1 8 0ZM5 0A5 5 0 1 1-5 0A5 5 0 1 1 5 0ZM0-5V1L4 3M0 1L-4 3',
+ 'M-8 5V-1L-5-6H5L8-1V5ZM-8-1H8M-5 1V3M5 1V3M-6 5V8M6 5V8'
 ];
 const signs=[];
 function shopSigns(ox,oy,proj){
@@ -3604,8 +4190,9 @@ function shopSigns(ox,oy,proj){
   const pt=proj&&proj(q.x,q.y,.55),sx=pt?pt.x:(q.x-ox)*kam.z,sy=pt?pt.y:(q.y-oy)*kam.z;
   if(sx< -300||sx>vw+300||sy< -310||sy>vh+310)continue;
   if(!proj)awning(q);
-  const a=q.front||{x:q.baseX,y:q.baseY},surface=proj&&proj(a.x,a.y,3.2);
+  const a=q.front||{x:q.baseX,y:q.baseY},surface=proj&&proj(a.x,a.y,a.signH??3.2);
   let x=surface?surface.x:(a.x-ox)*kam.z,y=surface?surface.y:(a.y-oy)*kam.z;
+  if(q.name==='Caffetteria Navarro')x+=.59*kam.z;
   const priority=q.id===focus?.id,d=dist(q,R);
   if(proj&&(d>42||(!surface.visible&&!pt.visible&&d>8)))continue;
   if(d<9||priority){
@@ -3616,23 +4203,35 @@ function shopSigns(ox,oy,proj){
    if(sx<0||sx>vw||sy<40||sy>vh-30)continue;
    x=sx;y=sy
   }
-  visible.push({x,y,q,priority,d})
+  const auto=q.id===59||q.id===60;
+  if(auto&&surface?.visible)y-=kam.z*1.14;
+  visible.push({x,y,q,priority,d,auto})
  }
  if(!visible.length)return;
  visible.sort((a,b)=>Number(b.priority)-Number(a.priority)||a.d-b.d);
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
  const placed=[...lastSigns,{x:rx,y:ry,w:72,h:75},{x:vw-58,y:85,w:126,h:174},{x:vw*.30,y:62,w:vw*.60,h:130}];
+ // Keep shop labels clear of the arch, the cafe tables and their awning.
+ if(Math.abs(R.x-sanGiorgio.x)<55&&Math.abs(R.y-sanGiorgio.y)<55){
+   for(const [a,b,x,y] of [[1522.27,850,8,8.5],[1518.65,834.32,8.6,6.6]]){
+    const t=proj&&proj(a,b);
+    placed.push({x:t?t.x:(a-ox)*kam.z,y:t?t.y:(b-oy)*kam.z,w:x*kam.z,h:y*kam.z})
+   }
+ }
  const wide=vh<551&&vw>vh;
  placed.push({x:vw/2,y:vh-61,w:125,h:91},{x:vw-68,y:vh-81,w:137,h:151},{x:50,y:vh-78,w:110,h:100});
  if(!$('stop').hidden)placed.push({x:vw/2,y:vh-(wide?122:clamp(.21*vh,137,175)+56),w:Math.min(vw*(wide?.52:.94),312),h:66});
  ctx.font='800 13px system-ui';ctx.textAlign='left';ctx.lineCap=ctx.lineJoin='round';
- for(const {x,y,q,priority,d} of visible){
+ for(const {x,y,q,priority,d,auto} of visible){
   ctx.font='800 13px system-ui';const mid=priority?'#ffcb42':q.hue;
-  let w=Math.min(vw*.7,ctx.measureText(q.name).width+45),h=42,spot;
+  const label=q.id===59?'Centrogomme Torretta':q.name;
+  let w=Math.min(vw*.7,ctx.measureText(label).width+45),h=42,spot;
   const fits=(x,y)=>y>=h/2+6&&y<vh-(vh<480?48:118)&&!placed.some(p=>Math.abs(p.x-x)<(p.w+w)/2+4&&Math.abs(p.y-y)<(p.h+h)/2+3);
   for(let j=0;j<2&&!spot;j++){
    if(j===1){w=h=30}
-   for(const [dx,dy] of [[0,-37],[0,38],[0,-78],[w*.48,0],[-w*.48,0],[0,79]]){
+   const offsets=auto?[[0,62],[0,-35],[-w*.54,-38],[w*.54,-38],[-w*.65,73],[w*.65,73],[0,107],[-w*.75,-90],[w*.75,-90]]:[[0,-37],[0,38],[0,-78],[w*.48,0],[-w*.48,0],[0,79]];
+   if(q.name==='Caffetteria Navarro')offsets.push([0,-97],[0,116],[0,138],[0,156],[w*.55,111],[-w*.55,111]);
+   for(const [dx,dy] of offsets){
     const u=clamp(x+dx,w/2+5,vw-w/2-5),v=y+dy;
     if(fits(u,v)){spot={x:u,y:v,w,h};break}
    }
@@ -3647,10 +4246,11 @@ function shopSigns(ox,oy,proj){
   rect(X,Y+3,w,h,8,'#180f22aa');rect(X,Y,w,h,8,'#18192af7',mid,1.7);
   const ii=X+(compact?15:17);
   dot(ii,spot.y,12,mid);ctx.save();ctx.translate(ii,spot.y);
-  signs[q.cat]??=new Path2D(glyphData[q.cat]);ctx.strokeStyle='#19162a';ctx.lineWidth=1.8;ctx.stroke(signs[q.cat]);ctx.restore();
+  const glyph=q.id===59?4:q.id===60?5:q.cat;
+  signs[glyph]??=new Path2D(glyphData[glyph]);ctx.strokeStyle='#19162a';ctx.lineWidth=1.8;ctx.stroke(signs[glyph]);ctx.restore();
   if(!compact){
    ctx.font='800 10px system-ui';ctx.fillStyle=mid;ctx.fillText(q.kind.toUpperCase(),X+35,Y+15,w-41);
-   ctx.font='800 13px system-ui';ctx.fillStyle='#fff5db';ctx.fillText(q.name,X+35,Y+31,w-41)
+   ctx.font='800 13px system-ui';ctx.fillStyle='#fff5db';ctx.fillText(label,X+35,Y+31,w-41)
   }
  }
  ctx.restore()
@@ -3662,7 +4262,7 @@ function network(){
  queue??=new Int32Array(spiel.fahrGitterZellen+5);
  flow??=new Uint16Array(basis.length);policeFlow??=new Uint16Array(basis.length);
  places=createVenues();for(let q of places)q.front=facade(q);
- game.club=makePoint('Delfino Crew',...D.start,'crew');
+ game.club=Object.assign(makePoint('Delfino Crew',...D.start,'crew'),{x:D.start[0],y:D.start[1]});
  shops=D.orte.filter(o=>(o.t||o.typ)==='werkstatt').map(o=>makePoint(o.schild,...o.c,'garage')).filter(Boolean);
  game.sights=[makePoint('Terrazzo Belvedere',1779.8,683.8,'lookout'),makePoint('Largo San Michele',1451.5,847.7,'view'),makePoint('Piazza Duomo',1631,729,'cafe')].filter(Boolean);
  game.secret=makePoint(tr("Nachtservice","Night service","Servizio notturno"),...D.start,'secret');
@@ -3829,10 +4429,23 @@ function route(){
  const angle=end.s-progress<1?Math.atan2(focus.y-R.y,focus.x-R.x):best>4?Math.atan2(b.y-R.y,b.x-R.x):Math.atan2(b.y-a.y,b.x-a.x);
  navAngle=navAngle===null?angle:navAngle+wrap(angle-navAngle)*.37
 }
+// The finer ground samples and the feathered mask share a packed grid.
+function viaGround(x,y,original){
+ if(x<1370||y<662||x>=1590||y>=834)return original??0;
+ x=(x-1370)*.5;y=(y-662)*.5;
+ const j=(x|0)+111*(y|0),u=x%1,v=y%1,a=survey.zLocal;
+ const A=a[j],B=a[j+1],C=a[j+111],D=a[j+112];
+ const w=(((A&255)*(1-u)+(B&255)*u)*(1-v)+((C&255)*(1-u)+(D&255)*u)*v)/255;
+ if(original===undefined)return w;
+ const z=300+(((A>>8)*(1-u)+(B>>8)*u)*(1-v)+((C>>8)*(1-u)+(D>>8)*u)*v)*.01;
+ return original+(z-original)*w
+}
+quota.mix=viaGround;
 function quota(x,y){
+ const X=x,Y=y;
  x=clamp(x*.1,0,230.999);y=clamp(y*.1,0,165.999);
  const i=(x|0)+232*(y|0),u=x%1,v=y%1;
- return .1*((QUOTA[i]*(1-u)+QUOTA[i+1]*u)*(1-v)+(QUOTA[i+232]*(1-u)+QUOTA[i+233]*u)*v)
+ return viaGround(X,Y,.1*((QUOTA[i]*(1-u)+QUOTA[i+1]*u)*(1-v)+(QUOTA[i+232]*(1-u)+QUOTA[i+233]*u)*v))
 }
 function climb(x,y,a){
  let u=Math.cos(a)*10,v=Math.sin(a)*10;
@@ -4085,7 +4698,10 @@ function launch(free){
  if(game.race)restoreDuel();
  if(!spiel.bereit)return;
  if(replay)neustart(new URLSearchParams(optionsQuery).get('seed')||undefined);
- replay=true;R.slope=climb(R.x,R.y,R.kurs);network();storeParking();
+ // Position links are for exploring in free ride. A delivery round
+ // and every subsequent round always begin at the Delfino meeting point.
+ if(!free||replay||!spiel.posQuelle){rollerStart();spiel.posQuelle=null}
+ replay=true;R.vorX=R.x;R.vorY=R.y;R.slope=climb(R.x,R.y,R.kurs);network();storeParking();
  recent=repeatable?[]:load('recent',[]);recentCargo=repeatable?[]:load('recentCargo',[]);
  deck=Math.floor(hash(spiel.seed)*4294967296)>>>0;
  game.pursuit=false;game.intensity=0;document.body.classList.remove('pursuit');$('chase').hidden=true;
@@ -4149,7 +4765,7 @@ function impactMessage(type){
 // Trace the short retreat rather than snapping across a building or a closed alley.
 function restartAfterImpact({nx,ny}){
  const clear=(x,y,kurs)=>{
-  if(!imKern(x,y)||probeGeb(x,y,kurs)||inParkerFlache(x,y,ROLLER_R+.01))return false;
+  if(!imKern(x,y)||onPortal(x,y,ROLLER_R+.01)||probeGeb(x,y,kurs)||inParkerFlache(x,y,ROLLER_R+.01))return false;
   for(const [a,b,c,d] of menschKoll)
    if(Math.abs(x-a)<5&&Math.abs(y-b)<5&&abstandSeg(x,y,a,b,c,d)[0]<ROLLER_R+.7)return false;
   for(const [a,b,,r] of VITA.spots)if(Math.hypot(x-a,y-b)<r+ROLLER_R-.1)return false;
@@ -4317,7 +4933,14 @@ function deliveryNetwork(){
    if(!from)continue;
    for(const toId of targets){
     const to=points.get(toId);
-    if(!to||dist(from,to)<65)continue;
+    if(!to)continue;
+    // The Duomo sits above the new start. They are close on the map,
+    // yet separated by a long ride around the block.
+    if(dist(from,to)<65){
+     if(!risk)continue;
+     const ride=distancesFrom(from,[to]).get(to);
+     if(!Number.isFinite(ride)||ride<65)continue
+    }
     if(!table.has(from))table.set(from,[]);
     table.get(from).push({from,to,risk,name:cargo||from.cargo,purpose})
    }
@@ -4337,6 +4960,9 @@ function deliveryNetwork(){
  connect([42,43],[47,48],tr('Kostüm fürs Fotoshooting','Photo shoot wardrobe','Per il servizio fotografico'));
  connect([44],[55],crew);
  connect([45,46,50],garages,workshop);
+ connect([59],[...garages,60],tr('Reifenmontage','Tyre fitting','Montaggio pneumatici'));
+ connect([60],[59],tr('Zum Reifenwechsel','Tyre change','Cambio gomme'));
+ connect([60],[51],tr('Zur Inspektion','For servicing','Per il tagliando'));
  connect([47,49],[48],show);
  connect([48,49],[47],show);
  connect([49],kitchens,tr('Neues Geschirr','New tableware','Nuove stoviglie'));
@@ -4422,7 +5048,7 @@ function home(){
 }
 function cont(){run();tonMotor?.lautstaerke(ton.an?.68:0)}
 function help(from=home){
- modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Der Pfeil neben dem Straßennamen zeigt die nächste Abbiegung in Kartenrichtung. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder eine Risikofahrt ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Höhere Straßenabschnitte wirken wärmer, tiefere kühler. Je enger die Stufen am Bordstein stehen, desto steiler ist die Straße. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links kurz antippen für einen Gasstoß oder halten, um den Motor hochzudrehen. Gib gleichzeitig Gas für 3 Sekunden Turbo mit 20 % mehr Höchsttempo und stärkerem Antritt. Das erhöht die Fahndung um eine Stufe, außer in der freien Fahrt. Nach 7 Sekunden Abkühlzeit kannst du erneut drücken.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Eine Streife kann dich ein Leben kosten. Drei Münzen schützen dich acht Sekunden vor der Polizei. Jede gefangene Streife bringt 6 €.</p><p><b>Unfälle</b> · Fährst du frontal gegen eine Wand, ein Fahrzeug oder einen Passanten, verlierst du ab 10 km/h Aufpralltempo ein Leben. Das gilt auch im Rennen. Streifkontakte und langsames Rangieren sind ungefährlich. Nach einem Treffer hast du fünf Sekunden Schutz. In der freien Fahrt kannst du ohne Lebensverlust üben.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Deine Lieferung bleibt während des Duells erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.13<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. The arrow by the street name shows the next turn as it appears on the map. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a high-risk delivery with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Higher parts of the road look warmer and lower parts cooler. The closer the kerb steps are, the steeper the street. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Tap the left button for a quick rev or hold it to keep revving. Press while accelerating for a 3-second boost with 20% higher top speed and quicker acceleration. This adds one wanted level outside free ride. Press again after the 7-second cooldown.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. A patrol can cost you a life. Three coins protect you from the police for eight seconds. Catch patrols for €6 each while protected.</p><p><b>Crashes</b> · Hitting a wall, vehicle or pedestrian head-on at an impact speed of 10 km/h or more costs a life, including in races. Glancing contact and slow manoeuvres are safe. You get five seconds of protection after losing a life. Practice without losing lives in free ride.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold during the duel.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.13<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. La freccia accanto al nome della via indica la prossima svolta sulla mappa. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con una consegna rischiosa da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. I tratti più alti hanno colori più caldi e quelli più bassi più freddi. Più i gradini sono ravvicinati, più la strada è ripida. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. Tocca il pulsante a sinistra per una sgasata o tienilo premuto per restare su di giri. Mentre acceleri attivi il turbo per 3 secondi, con il 20% in più di velocità massima e più scatto. La ricerca sale di un livello, salvo nel giro libero. Premi di nuovo dopo 7 secondi di ricarica.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Una pattuglia può costarti una vita. Con tre monete hai otto secondi di protezione dalla polizia e guadagni 6 € per ogni pattuglia catturata.</p><p><b>Incidenti</b> · Se colpisci frontalmente un muro, un veicolo o un pedone a una velocità d’impatto di almeno 10 km/h perdi una vita, anche in gara. Sfiorare un ostacolo o fare manovre lente è sicuro. Quando perdi una vita hai cinque secondi di protezione. Nel giro libero puoi allenarti senza perdere vite.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa durante la gara.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.13<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>"),from);
+ modal(tr("So spielst du","How to play","Come si gioca"),tr("<p><b>3 Leben, kein Zeitlimit.</b> Nino fährt, Giulia kennt die Gassen und Totò kümmert sich um den Roller. Folge der goldenen Linie. Der Pfeil neben dem Straßennamen zeigt die nächste Abbiegung in Kartenrichtung. Am Ziel holst du die Ware automatisch ab oder lieferst sie aus. Jeder verdiente Euro zählt einen Punkt, jede Lieferung bringt 20 weitere. Jede dritte Lieferung oder eine Risikofahrt ab zwei Sternen bringt ein Leben zurück, bis zu fünf. Nach dem letzten Herz ist die Runde vorbei.</p><p><b>Höhen lesen</b> · Der Norden bleibt oben. Höhere Straßenabschnitte wirken wärmer, tiefere kühler. Je enger die Stufen am Bordstein stehen, desto steiler ist die Straße. Ziehe den Stick in die gewünschte Fahrtrichtung. In der Pause kannst du zwischen der 3D-Draufsicht und der klassischen Karte wechseln. Das Gelände ist optisch überhöht, die Gebäudehöhen sind geschätzt. Der Tacho zeigt die Steigung aus dem Höhenmodell.</p><p><b>Lenken</b> · Rechts unten ziehen, zum Bremsen loslassen. Kurze Bewegungen für enge Gassen. Links kurz antippen für einen Gasstoß oder halten, um den Motor hochzudrehen. Gib gleichzeitig Gas für 3 Sekunden Turbo mit 20 % mehr Höchsttempo und stärkerem Antritt. Das erhöht die Fahndung um eine Stufe, außer in der freien Fahrt. Nach 7 Sekunden Abkühlzeit kannst du erneut drücken.</p><p><b>Verfolgung</b> · Die blaue Streife verfolgt dich, die rote fängt dich an Abzweigungen ab. Geparkte Autos können ganze Gassen versperren. Eine Streife kann dich ein Leben kosten. Drei Münzen schützen dich acht Sekunden vor der Polizei. Jede gefangene Streife bringt 6 €.</p><p><b>Unfälle</b> · Fährst du frontal gegen eine Wand, ein Fahrzeug oder einen Passanten, verlierst du ab 10 km/h Aufpralltempo ein Leben. Das gilt auch im Rennen. Streifkontakte und langsames Rangieren sind ungefährlich. Nach einem Treffer hast du fünf Sekunden Schutz. In der freien Fahrt kannst du ohne Lebensverlust üben.</p><p><b>Lokale und Läden</b> · Über die Karte ein Ziel wählen und beim automatischen Halt den Effekt bestätigen. Du kannst auch spontan vor einem Laden stoppen und auf „Eintreten“ tippen. Bonus und Nachteil gelten bis zur nächsten Lieferung. In der freien Fahrt kannst du jederzeit neu wählen.</p><p><b>Crew-Rennen</b> · Am Start der Strada Comunale Delfino auf „Crew-Rennen“ tippen oder die Crew über die Karte anfahren. Gib Gas und passiere beide Tore, dann die Ziellinie. Deine Lieferung bleibt während des Duells erhalten.</p><p><b>Verfolgungs-Fokus</b> · Bei einer nahen Streife rückt die Kamera näher. In der Pause kannst du den Fokus ausschalten und den Motorino S1 umlackieren.</p><p><b>Werkstatt</b> · Nach jeder Lieferung kannst du direkt zur Werkstatt fahren. Unterwegs öffnest du über die Karte einen Umweg. Der Auftrag bleibt dabei erhalten.</p><p><b>Freie Fahrt</b> · Über die Karte erreichst du den Terrazzo Belvedere, die Kirche San Michele und die Tische auf der Piazza Duomo.</p><p><small>Tastatur · WASD oder Pfeile, Leertaste bremst, H lässt den Motor aufheulen, M öffnet die Karte, P pausiert und T schaltet den Ton um.</small></p><p><small>Sambuca di Sicilia · 7.14<br>OSM-Straßen und Gebäude. Beläge nach Datenlage, Dächer, Vegetation und Titelmotiv stilisiert. Standorte teils angenähert. Titelmotiv · Terrazzo Belvedere. Geschäftsnamen aus der Ortsliste, ohne Gewähr für den aktuellen Stand. Figuren, gezeichnete Läden, Aufträge und Effekte sind fiktiv. Die Figuren stellen keine realen Mitarbeitenden dar. Die OSM-Datenbank ist unter ODbL 1.0 im Projektpaket enthalten.<br>Höhen · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Ausschnitt umgerechnet und geglättet. Die Prozentzahl zeigt die geschätzte Neigung in Fahrtrichtung.</small></p>","<p><b>3 lives, no time limit.</b> Nino rides, Giulia knows the alleys and Totò looks after the scooter. Follow the gold line. The arrow by the street name shows the next turn as it appears on the map. Pick-ups and deliveries happen automatically. Earn one point per euro and 20 extra per delivery. Every third delivery or a high-risk delivery with at least two wanted stars restores one life, up to five. Lose your last heart and the run ends.</p>\n<p><b>Hills</b> · North stays up. Higher parts of the road look warmer and lower parts cooler. The closer the kerb steps are, the steeper the street. Point the stick in the direction you want to ride. Use Pause to switch between the 3D and classic overhead views. Terrain height is exaggerated and building heights are estimates. The speedometer shows the grade from the elevation model.</p><p><b>Steering</b> · Drag at the bottom right and release to brake. Use short movements in alleys. Tap the left button for a quick rev or hold it to keep revving. Press while accelerating for a 3-second boost with 20% higher top speed and quicker acceleration. This adds one wanted level outside free ride. Press again after the 7-second cooldown.</p>\n<p><b>Chases</b> · Blue patrols follow you. Red patrols cut you off at junctions. Parked cars can block alleys. A patrol can cost you a life. Three coins protect you from the police for eight seconds. Catch patrols for €6 each while protected.</p><p><b>Crashes</b> · Hitting a wall, vehicle or pedestrian head-on at an impact speed of 10 km/h or more costs a life, including in races. Glancing contact and slow manoeuvres are safe. You get five seconds of protection after losing a life. Practice without losing lives in free ride.</p>\n<p><b>Food & shops</b> · Pick a place on the map. Confirm the effect when you stop automatically or stop outside a shop and tap Enter. Both the bonus and the drawback last until your next delivery. Switch freely on a free ride.</p>\n<p><b>Crew race</b> · Tap Crew race at the start on Strada Comunale Delfino or find the crew on the map. Accelerate, pass both gates and cross the finish line. Your delivery stays on hold during the duel.</p>\n<p><b>Chase focus</b> · The camera zooms in near patrols. Pause to turn this off or repaint your Motorino S1.</p>\n<p><b>Garage</b> · Head there after any delivery or take a detour via the map without losing your job.</p>\n<p><b>Free ride</b> · Use the map to visit Terrazzo Belvedere, San Michele church and the tables on Piazza Duomo.</p>\n<p><small>Keyboard · WASD or arrows to steer, Space to brake, H to rev, M for map, P to pause and T for sound.</small></p>\n<p><small>Sambuca di Sicilia · 7.14<br>Roads and buildings from OSM. Surfaces depend on available data. Roofs, vegetation and title artwork are stylised. Some locations are approximate. Cover · Terrazzo Belvedere. Business names from the local directory may have changed. Characters, illustrated shops, jobs and effects are fictional. Characters do not represent real staff. The project includes the OSM database under ODbL 1.0.<br>Elevation · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Local data converted and smoothed. The percentage estimates the slope in your direction of travel.</small></p>","<p><b>3 vite, nessun limite di tempo.</b> Nino guida, Giulia conosce i vicoli e Totò si occupa del motorino. Segui la linea dorata. La freccia accanto al nome della via indica la prossima svolta sulla mappa. Ritiri e consegne sono automatici. Ogni euro guadagnato vale un punto, ogni consegna ne aggiunge 20. Ogni tre consegne o con una consegna rischiosa da due stelle di ricerca in su recuperi una vita, fino a cinque. La partita finisce quando perdi l’ultimo cuore.</p>\n<p><b>Pendenze</b> · Il nord è sempre in alto. I tratti più alti hanno colori più caldi e quelli più bassi più freddi. Più i gradini sono ravvicinati, più la strada è ripida. Sposta la levetta nella direzione in cui vuoi andare. In pausa puoi scegliere fra la vista dall’alto in 3D e quella classica. Il dislivello è accentuato e le altezze degli edifici sono stimate. La percentuale sul tachimetro segue il modello altimetrico.</p><p><b>Guida</b> · Trascina in basso a destra e rilascia per frenare. Nei vicoli fai movimenti brevi. Tocca il pulsante a sinistra per una sgasata o tienilo premuto per restare su di giri. Mentre acceleri attivi il turbo per 3 secondi, con il 20% in più di velocità massima e più scatto. La ricerca sale di un livello, salvo nel giro libero. Premi di nuovo dopo 7 secondi di ricarica.</p>\n<p><b>Inseguimenti</b> · La pattuglia blu ti insegue, quella rossa ti taglia la strada agli incroci. Le auto parcheggiate possono bloccare i vicoli. Una pattuglia può costarti una vita. Con tre monete hai otto secondi di protezione dalla polizia e guadagni 6 € per ogni pattuglia catturata.</p><p><b>Incidenti</b> · Se colpisci frontalmente un muro, un veicolo o un pedone a una velocità d’impatto di almeno 10 km/h perdi una vita, anche in gara. Sfiorare un ostacolo o fare manovre lente è sicuro. Quando perdi una vita hai cinque secondi di protezione. Nel giro libero puoi allenarti senza perdere vite.</p>\n<p><b>Locali e negozi</b> · Scegli una meta sulla mappa e conferma l’effetto alla sosta automatica. Puoi anche fermarti davanti a un negozio e toccare Entra. Bonus e svantaggio durano fino alla prossima consegna. Nel giro libero puoi cambiare quando vuoi.</p>\n<p><b>Gara della crew</b> · Tocca Gara della crew alla partenza sulla Strada Comunale Delfino o raggiungi la crew dalla mappa. Accelera, passa tra le due porte e taglia il traguardo. La consegna rimane in pausa durante la gara.</p>\n<p><b>Focus inseguimento</b> · La visuale si avvicina quando arriva una pattuglia. In pausa puoi disattivare il focus e riverniciare il Motorino S1.</p>\n<p><b>Officina</b> · Raggiungila dopo ogni consegna o fai una deviazione dalla mappa senza perdere l’incarico.</p>\n<p><b>Giro libero</b> · Dalla mappa raggiungi il Terrazzo Belvedere, la chiesa di San Michele e i tavoli in Piazza Duomo.</p>\n<p><small>Tastiera · WASD o frecce per guidare, spazio per frenare, H per sgasare, M per la mappa, P per la pausa e T per l’audio.</small></p>\n<p><small>Sambuca di Sicilia · 7.14<br>Strade ed edifici da OSM. Pavimentazioni secondo i dati disponibili. Tetti, vegetazione e copertina stilizzati. Alcune posizioni sono approssimative. Copertina · Terrazzo Belvedere. I nomi delle attività provengono dall’elenco locale e potrebbero non essere aggiornati. Personaggi, negozi illustrati, incarichi ed effetti sono di fantasia. I personaggi non rappresentano dipendenti reali. Il progetto include il database OSM con licenza ODbL 1.0.<br>Altimetria · S. Tarquini, I. Isola, M. Favalli, A. Battistini, G. Dotta (2023), TINITALY 1.1, INGV, <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\" rel=\"noopener\">DOI</a> · <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY 4.0</a>. Dati locali convertiti e smussati. La percentuale stima la pendenza nella direzione di marcia.</small></p>")+'<p><small>'+tr('Bearbeitete Höhen- und Vegetationsdaten','Adapted height and vegetation data','Dati altimetrici e vegetazione rielaborati')+' · © <a target="_blank" rel="noopener" href="https://www.sitr.regione.sicilia.it/geoportale/it">Regione Siciliana – SITR</a> · CART2000, MDT 2013 · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small></p>',from);
  button(tr("Verstanden","Got it","Ho capito"),from,'primary')
 }
 function pause(){
@@ -4441,7 +5067,8 @@ function pause(){
 }
 function who(){
  const id=game.job?.to?.id;
- if(id===51||id===52)return 2;
+ if(id===51||id===52||id===59)return 2;
+ if(id===60)return 7;
  if(id>=23&&id<=26)return 3;
  if(id===55)return 1;
  return 1+(game.done+2+(spiel.seed>>>0))%(CREW.length-1)}
@@ -4491,7 +5118,8 @@ function raceMenu(){
  if(game.race)return;
  R.v=R.vx=R.vy=0;
  const exit=()=>{if(!game.free&&!game.target&&!game.detour)contracts();else cont()};
- modal('Delfino Sprint',tr("<canvas id=\"duel\" aria-label=\"Giulia und Totò am Treffpunkt\"></canvas><p>Strada Comunale Delfino · <b>335 m</b><br>Durch beide Tore und als Erstes über die Ziellinie. Du startest mit dem ersten Gasstoß.</p>","<canvas id=\"duel\" aria-label=\"Giulia and Totò at the meeting point\"></canvas><p>Strada Comunale Delfino · <b>335 m</b><br>Pass both gates and cross the line first. Accelerate to start.</p>","<canvas id=\"duel\" aria-label=\"Giulia e Totò al ritrovo\"></canvas><p>Strada Comunale Delfino · <b>335 m</b><br>Passa tra le due porte e taglia per primo il traguardo. Accelera per partire.</p>")+(game.job?tr("<p><small>Deine Lieferung wartet während des Rennens.</small></p>","<p><small>Your delivery is on hold during the race.</small></p>","<p><small>La consegna è in pausa durante la gara.</small></p>"):''),exit);
+ const meters=Math.round(circuit().at(-1).s);
+ modal('Delfino Sprint',tr("<canvas id=\"duel\" aria-label=\"Giulia und Totò am Treffpunkt\"></canvas><p>Strada Comunale Delfino · <b>"+meters+" m</b><br>Durch beide Tore und als Erstes über die Ziellinie. Du startest mit dem ersten Gasstoß.</p>","<canvas id=\"duel\" aria-label=\"Giulia and Totò at the meeting point\"></canvas><p>Strada Comunale Delfino · <b>"+meters+" m</b><br>Pass both gates and cross the line first. Accelerate to start.</p>","<canvas id=\"duel\" aria-label=\"Giulia e Totò al ritrovo\"></canvas><p>Strada Comunale Delfino · <b>"+meters+" m</b><br>Passa tra le due porte e taglia per primo il traguardo. Accelera per partire.</p>")+(game.job?tr("<p><small>Deine Lieferung wartet während des Rennens.</small></p>","<p><small>Your delivery is on hold during the race.</small></p>","<p><small>La consegna è in pausa durante la gara.</small></p>"):''),exit);
  if(typeof Path2D!=='undefined')crewArt($('duel'),0);
  for(const id of [1,2]){
   const r=rivals[id];
@@ -4533,7 +5161,7 @@ function startDuel(id){
  const road=circuit(),length=road.at(-1).s,enemy=rivals[id];
  const r=game.race={road,id,length,enemy,gate:0,ride:0,s:0,speed:0,started:false,
   other:onCourse(road,0,.92),waiting:{cars:autos.splice(0),parker,cops:game.cops,coins:muenzen,detour:game.detour,spawn:Math.max(3,game.spawnAt-game.elapsed)}};
- r.gates=[road[1].s,road[2].s,length].map((s,i)=>({...onCourse(road,s),s,type:'sprint',name:i===2?tr("Ziel · Via Delfino","Finish · Via Delfino","Traguardo · Via Delfino"):tr("Tor ","Gate ","Porta ")+(i+1)+' / 2'}));
+ r.gates=[road[1].s,(road[1].s+length)/2,length].map((s,i)=>({...onCourse(road,s),s,type:'sprint',name:i===2?tr("Ziel · Via Delfino","Finish · Via Delfino","Traguardo · Via Delfino"):tr("Tor ","Gate ","Porta ")+(i+1)+' / 2'}));
  // Separater Rennzustand, die Standorte der normalen Runde bleiben unangetastet.
  parker=parker.filter(q=>!q.gasse||courseProgress(road,q).best>3.6);indexParking();axes();
  game.cops=[];game.detour=null;muenzen=[];game.hit=false;game.particles=[];game.toast=0;$('toast').textContent='';
@@ -4604,18 +5232,25 @@ function raceStatus(){
  const gap=Math.round(r.ride-r.s);
  bar.textContent=r.started?(gap>=0?'1.':'2.')+' · '+(gap===0?tr("Kopf an Kopf","Neck and neck","Testa a testa"):Math.abs(gap)+' m '+(gap>=0?tr("vor ","ahead of ","davanti a "):tr("hinter ","behind ","dietro a "))+r.enemy.name)+' · '+Math.ceil(r.length-r.ride)+tr(" m bis Ziel"," m to finish"," m all’arrivo"):tr("Gas geben zum Start","Accelerate to start","Accelera per partire");
 }
+// Park the two riders across the actual start line. Traffic uses the
+// gap between them. The third rider stays on the verge of a live duel.
+function crewPosition(id,race=game.race){
+ const side=id===1?1:-1;
+ const m=streets.delfino;
+ const q=m.at(m.crewAt,side*(race?2.55:2.49));
+ return {x:q.x,y:q.y,kurs:D.startkurs-side*.055}
+}
 function drawCrew(projectY=(_,y)=>y){
  if(!game.club)return;
  const r=game.race,near=dist(R,game.club)<65;
  if(near){
-  ctx.save();ctx.translate(D.start[0],projectY(...D.start));ctx.rotate(D.startkurs);
-  for(const [id,x] of [[1,-1.7],[2,1.7]]){
+  for(const id of [1,2]){
    if(r?.id===id)continue;
-   ctx.save();ctx.translate(x,3.8);ctx.rotate(.37);ctx.scale(1.25,1.25);
-   S1.draw(ctx,rivals[id].paint,0,-1);ctx.restore();
-   figur(ctx,x-.1,5.25,-1.56,1.66,id===1?'#f8e5c4':'#41765d','#251d27')
+   const q=crewPosition(id,r);
+   ctx.save();ctx.translate(q.x,projectY(q.x,q.y));ctx.rotate(q.kurs);
+   ctx.scale(1.19,1.19);S1.cast(ctx,q.kurs,1.99,.735,.64);
+   S1.draw(ctx,rivals[id].paint,0,id,0,true);ctx.restore()
   }
-  ctx.restore()
  }
  if(!r)return;
  for(let i=r.gate;i<3;i++){
@@ -4635,12 +5270,11 @@ function crewLabel(ox,oy,proj){
  const q=r?r.other:game.club;
  if(dist(R,q)>48)return;
  let x=(q.x-ox)*kam.z,y=(q.y-oy)*kam.z;
- if(!r){x-=Math.sin(D.startkurs)*kam.z*5;y+=Math.cos(D.startkurs)*kam.z*5}
- if(proj){const t=proj(q.x-(r?0:Math.sin(D.startkurs)*5),q.y+(r?0:Math.cos(D.startkurs)*5),1.6);if(!t.visible&&dist(R,q)>7)return;x=t.x;y=t.y}
+ if(proj){const t=proj(q.x,q.y,0);if(!t.visible&&dist(R,q)>7)return;x=t.x;y=t.y}
  if(x<0||x>vw||y<0||y>vh||(!r&&(y<185||dist(R,game.club)>13)))return;
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.textAlign='center';ctx.font='italic 900 13px system-ui';
  const w=r?64:124;
- x=clamp(x,w/2+4,vw-w/2-4);y-=r?36:30;
+ x=clamp(x,w/2+4,vw-w/2-4);y-=r?36:Math.max(54,3.55*kam.z+19);
  if(Math.abs(x-(R.x-ox)*kam.z)<w/2+24&&Math.abs(y-(R.y-oy)*kam.z)<32)y=(R.y-oy)*kam.z-48;
  rect(x-w/2,y-13,w,25,5,'#181624',clubColor,1.6);ctx.fillStyle=clubColor;ctx.fillText(r?r.enemy.name.toUpperCase():'DELFINO  CREW',x,y+4);ctx.restore()
 }
